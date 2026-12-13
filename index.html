@@ -250,7 +250,19 @@ async function startCamera() {
   } catch (e) {}
   setupTrack(track);
 }
+let curTrack = null, poiDone = 0;
+// Fókusz egy képpontra (0–1 koordináták): ahol a gyufák kibukkannak, nem a magenta matricára.
+async function focusAt(px, py) {
+  if (!curTrack) return;
+  const caps = curTrack.getCapabilities ? curTrack.getCapabilities() : {};
+  const adv = {};
+  if ('pointsOfInterest' in (curTrack.getSettings ? curTrack.getSettings() : {}) || caps.pointsOfInterest !== undefined) adv.pointsOfInterest = [{ x: Math.min(1, Math.max(0, px)), y: Math.min(1, Math.max(0, py)) }];
+  if (caps.focusMode && caps.focusMode.includes('single-shot')) adv.focusMode = 'single-shot';
+  try { await curTrack.applyConstraints({ advanced: [adv] }); } catch (e) { try { await curTrack.applyConstraints({ advanced: [{ pointsOfInterest: adv.pointsOfInterest }] }); } catch (e2) {} }
+  if (adv.focusMode) setTimeout(() => curTrack && curTrack.applyConstraints({ advanced: [{ focusMode: 'continuous', pointsOfInterest: adv.pointsOfInterest }] }).catch(() => {}), 1500);
+}
 function setupTrack(track) {
+  curTrack = track; poiDone = 0;
   try {
     const caps = track.getCapabilities ? track.getCapabilities() : {};
     if (caps.torch) { $('bTorch').style.display = ''; let on = false;
@@ -259,8 +271,7 @@ function setupTrack(track) {
     // Élesítés gomb (egyszeri fókusz), ha a kamera tudja
     const bF = $('bFocus');
     if (caps.focusMode && caps.focusMode.includes('single-shot')) { bF.style.display = '';
-      bF.onclick = async () => { try { await track.applyConstraints({ advanced: [{ focusMode: 'single-shot' }] });
-        setTimeout(() => track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}), 1500); } catch (e) {} }; }
+      bF.onclick = () => { poiDone = 0; }; }
     else bF.style.display = 'none';
     // kézi fókusz-távolság
     const fr = $('sFocusRow'), fs = $('sFocus');
@@ -474,6 +485,7 @@ function processFrame(now) {
   const bw = bx1 - bx0, bh = by1 - by0;
   if (bw < 10 || bh < 4 || corners.some(([x, y]) => x < 0 || y < 0 || x > srcW || y > srcH)) { setStatus('Kicsit told el a telefont: a skatulya széle lógjon be jobban a képbe'); return { corners }; }
   if (s < 2.2) setStatus('Vidd közelebb a telefont (kb. 10–12 cm)'); else setStatus('Megvan! Húzd ki a fiókot ♪');
+  if (!simMode && !poiDone && curTrack) { poiDone = 1; const [fx, fy] = P(CARD_W / 2, BAND0 + 4); focusAt(fx / srcW, fy / srcH); }
   if (crop.width !== bw || crop.height !== bh) { crop.width = bw; crop.height = bh; }
   cctx.drawImage(src, bx0, by0, bw, bh, 0, 0, bw, bh);
   const cd = cctx.getImageData(0, 0, bw, bh).data;
@@ -736,6 +748,12 @@ async function begin(useSim) {
 $('layoutSel').innerHTML = Object.entries(LAYOUTS).map(([id, l]) => `<option value="${id}"${id === LAYOUT_ID ? ' selected' : ''}>${l.name}</option>`).join('');
 $('layoutSel').onchange = () => { S.layout = $('layoutSel').value; try { localStorage.setItem('kottas-skatulya', JSON.stringify(S)); } catch (e) {} location.hash = ''; location.reload(); };
 $('go').onclick = () => begin(false);
+$('view').addEventListener('click', ev => {
+  if (simMode || !srcW) return;
+  const r = $('view').getBoundingClientRect(), W = r.width, H = r.height;
+  const sc = Math.max(W / srcW, H / srcH), ox = (W - srcW * sc) / 2, oy = (H - srcH * sc) / 2;
+  focusAt(((ev.clientX - r.left) - ox) / sc / srcW, ((ev.clientY - r.top) - oy) / sc / srcH);
+});
 $('sim').onclick = () => begin(true);
 if (location.hash.startsWith('#sim')) { window.addEventListener('load', () => setTimeout(() => begin(true), 50)); }
 
