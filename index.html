@@ -49,7 +49,9 @@
   <div class="sub">Zsófinak, szeretettel – EFVK, 2026 karácsony</div>
   <ol>
     <li class="ly-gyufa">Vágd a gyufaszálakat a vágósablonnal hangonként a megfelelő hosszra, és állítsd őket a fiók fésűjébe, fejjel a vonalak felé. A hosszabb szál magasabb hang; az üresen hagyott rés szünet. (Fekete filcpötty is jó.)</li>
+    <li class="ly-kartya">Rajzolj a kártyára teli, fekete pöttyöket (vagy nyomtasd rá őket), szár nélkül. A ritmust a pöttyök távolsága adja; két pötty között hagyj egy kis rést.</li>
     <li class="ly-satb">Írj a kártya négy sorára (szoprán, alt, tenor, basszus) <b>teli, fekete pöttyöket</b> vékony alkoholos filccel, szár és pótvonal nélkül. A ritmust a pöttyök távolsága adja; két pötty között hagyj egy kis rést. Az egymás alatti pöttyök együtt szólnak.</li>
+    <li class="ly-kartya">Tedd a kártyát a fiókba úgy, hogy a violinkulcs a magenta csík felé nézzen, és a kulcs alja a pötty oldalán legyen.</li>
     <li class="ly-satb">Tedd a kártyát a fiókba úgy, hogy az S-A-T-B betűk a magenta csík felé nézzenek, a B a pötty oldalán.</li>
     <li>Tartsd a telefont kb. <b>10–15 cm-re</b> a skatulya fölé, hogy a magenta csík és a pötty jól látsszon.</li>
     <li>Húzd ki lassan a fiókot a gombjánál fogva: a kártya dallama abban a tempóban szól, ahogy húzod.</li>
@@ -114,7 +116,9 @@ const TRIG_ROWS = 2;        // a szélhez legközelebbi sorok: ezeken „szólal
 /* ====== Doboztípusok ====== */
 const LAYOUTS = {
   gyufa: { name: 'Gyufás skatulya (Korona-méret, 1 sor)', CARD_W: 30, STAFF_BASE: [7.0], STEP: 1.6, VOICE: ['S'], VOICE_BASE_D: [28],
-           RUN: [1.6, 6.5], CARD_L: 49, Y0: 2.5, SW: 35, slots: { x0: 11.2, step: 3.85, n: 10 } },
+           RUN: [1.6, 6.5], CARD_L: 49, Y0: 2.5, SW: 35, clef: true, slots: { x0: 11.2, step: 3.85, n: 10 } },
+  kartya: { name: 'Kártyás skatulya (Korona-méret, rajzolt hangjegyek)', CARD_W: 30, STAFF_BASE: [7.0], STEP: 1.6, VOICE: ['S'], VOICE_BASE_D: [28],
+           RUN: [1.6, 6.5], CARD_L: 49, Y0: 2.5, SW: 35, clef: true, head: [1.5, 1.25], x0: 12.5, sp: [3.6, 1.2] },
   satb:  { name: 'SATB skatulya (4 sor, 51 × 65 mm)', CARD_W: 59, STAFF_BASE: [2.5, 16.5, 30.5, 44.5], STEP: 1.0, VOICE: ['B', 'T', 'A', 'S'],
            VOICE_BASE_D: [16, 21, 28, 28], RUN: [0.95, 3.5], CARD_L: 48, Y0: 3, SW: 65 },
 };
@@ -256,12 +260,13 @@ const PRESETS_GYUFA = [
   G_SLOTS('Örömóda 2/2', ['D4', 'E4', 'E4', null, 'D4', 'D4', null, null, null, null]),
   G_SLOTS('Skála', ['C4', 'D4', 'E4', 'F4', 'G4', 'A4', 'H4', 'C5', 'D5', 'E5']),
 ];
-const PRESETS = LY.slots ? PRESETS_GYUFA : PRESETS_SATB;
+const PRESETS_KARTYA = PRESETS_SATB.filter(p => p[0].includes('dallam') || !p[0].includes('SATB')).map(p => [p[0].replace(' – dallam', ''), p[1]]);
+const PRESETS = LY.slots ? PRESETS_GYUFA : LAYOUT_ID === 'kartya' ? PRESETS_KARTYA : PRESETS_SATB;
 function presetNotes(list) {
   const out = [];
   if (LY.slots) { list.forEach((ev, i) => { if (ev) for (const t of ev[0]) out.push({ k: nameToK(t), x: LY.slots.x0 + i * LY.slots.step }); }); return out; }
-  let x = 8;
-  for (const [ns, d] of list) { for (const t of ns) out.push({ k: nameToK(t), x }); x += 4 + 1.6 * (d - 0.5); }
+  let x = LY.x0 || 8; const sp = LY.sp || [4, 1.6];
+  for (const [ns, d] of list) { for (const t of ns) out.push({ k: nameToK(t), x }); x += sp[0] + sp[1] * (d - 0.5); }
   return out;
 }
 const KULCS = new Path2D('M1.00,14.51 L1.05,13.85 L1.18,13.21 L1.41,12.59 L1.74,12.02 L2.15,11.51 L2.66,11.06 L3.27,10.69 L3.97,10.41 L4.77,10.24 L5.66,10.17 L6.70,10.25 L6.92,9.03 L7.06,7.98 L7.08,7.56 L7.04,7.04 L6.94,6.61 L6.78,6.27 L6.58,6.00 L6.35,5.79 L6.09,5.64 L5.82,5.54 L5.29,5.45 L4.85,5.44 L4.52,5.49 L4.27,5.56 L4.11,5.66 L4.03,5.76 L4.04,5.86 L4.08,5.90 L4.55,6.07 L4.79,6.20 L5.01,6.39 L5.18,6.66 L5.27,7.02 L5.27,7.44 L5.17,7.82 L4.97,8.15 L4.67,8.39 L4.28,8.52 L3.81,8.52 L3.59,8.46 L3.21,8.25 L2.92,7.92 L2.75,7.52 L2.69,7.06 L2.76,6.53 L2.85,6.25 L2.99,5.97 L3.18,5.71 L3.43,5.47 L3.74,5.27 L4.13,5.11 L4.58,5.01 L5.12,4.98 L5.71,5.03 L6.04,5.12 L6.38,5.25 L6.70,5.44 L7.00,5.70 L7.26,6.03 L7.46,6.44 L7.60,6.94 L7.64,7.54 L7.59,8.30 L7.26,10.38 L7.28,10.41 L7.81,10.67 L8.16,10.87 L8.47,11.10 L8.75,11.37 L9.00,11.67 L9.20,11.99 L9.37,12.34 L9.49,12.72 L9.56,13.12 L9.59,13.54 L9.55,14.03 L9.45,14.49 L9.28,14.93 L9.04,15.33 L8.75,15.70 L8.40,16.01 L8.00,16.27 L7.55,16.46 L7.05,16.58 L6.21,16.65 L6.15,16.74 L5.81,18.75 L5.81,18.86 L6.61,19.68 L7.20,20.43 L7.67,21.24 L8.03,22.09 L8.25,22.96 L8.32,23.83 L8.29,24.50 L8.18,25.14 L8.01,25.75 L7.78,26.32 L7.49,26.81 L7.29,27.08 L6.99,27.37 L6.82,27.45 L6.69,27.42 L6.34,27.18 L5.99,26.84 L5.73,26.51 L5.50,26.15 L5.14,25.37 L4.91,24.53 L4.78,23.68 L4.74,22.86 L4.76,22.18 L4.93,20.60 L3.81,19.59 L2.86,18.66 L2.43,18.17 L1.95,17.50 L1.55,16.80 L1.25,16.08 L1.06,15.31Z M2.02,13.66 L2.05,14.14 L2.14,14.68 L2.34,15.28 L2.68,15.93 L3.21,16.63 L3.66,17.10 L4.44,17.84 L5.30,18.51 L5.34,18.46 L5.64,16.59 L5.63,16.54 L5.10,16.31 L4.80,16.15 L4.53,15.95 L4.29,15.72 L3.90,15.20 L3.76,14.91 L3.66,14.60 L3.59,14.29 L3.57,13.96 L3.64,13.31 L3.73,13.02 L3.98,12.51 L4.34,12.10 L4.79,11.80 L5.18,11.65 L5.39,11.62 L5.49,11.65 L5.54,11.72 L5.54,11.79 L5.48,11.86 L5.20,12.01 L4.92,12.21 L4.69,12.48 L4.53,12.79 L4.44,13.12 L4.45,13.51 L4.49,13.71 L4.66,14.08 L4.92,14.38 L5.28,14.63 L5.71,14.80 L5.92,14.80 L5.96,14.73 L6.62,10.78 L6.60,10.75 L6.16,10.66 L5.71,10.64 L5.06,10.67 L4.47,10.78 L3.93,10.95 L3.45,11.19 L3.03,11.48 L2.68,11.82 L2.40,12.22 L2.19,12.66 L2.07,13.14Z M5.31,22.24 L5.34,22.82 L5.42,23.35 L5.53,23.82 L5.69,24.24 L5.87,24.61 L6.08,24.91 L6.30,25.15 L6.54,25.33 L6.78,25.43 L7.02,25.47 L7.26,25.43 L7.47,25.30 L7.64,25.09 L7.74,24.80 L7.78,24.42 L7.73,23.90 L7.67,23.64 L7.45,23.11 L7.11,22.58 L6.65,22.01 L6.08,21.44 L5.53,20.94 L5.45,20.92 L5.41,20.99 L5.36,21.28Z M6.49,14.83 L6.51,14.87 L6.57,14.90 L6.95,14.85 L7.24,14.75 L7.51,14.62 L7.76,14.45 L7.98,14.24 L8.17,14.01 L8.33,13.74 L8.44,13.45 L8.51,13.14 L8.52,12.57 L8.41,12.13 L8.21,11.73 L7.91,11.39 L7.54,11.11 L7.19,10.95 L7.16,10.97Z');
@@ -270,14 +275,16 @@ function drawCard(g, x0, notes, dim) {
   const L = LY.CARD_L, W = CARD_W;
   g.fillStyle = '#fbfaf6'; g.fillRect(x0, 0, L, W);
   g.fillStyle = HASHP.get('black') ? '#151515' : '#0a86d6';
-  const lx = LY.slots ? 1 : 5;
-  const lw = LY.slots ? 0.45 : 0.6;
+  const lx = LY.clef ? 1 : 5;
+  const lw = LY.clef ? 0.45 : 0.6;
   if (HASHP.get('lines') === 'black') g.fillStyle = '#151515';      // próba: UV-nyomtatott fekete vonalak
   for (const l of LINES) g.fillRect(x0 + lx, l - lw / 2, L - lx - 1, lw);
-  if (LY.slots) {
+  if (LY.clef) {
     g.save(); g.translate(x0, 0); g.fillStyle = HASHP.get('kulcs') || '#7b4fd0'; g.fill(KULCS, 'evenodd'); g.restore();   // violinkulcs (ibolya: nem hangjegy, nem vonal)
     g.fillStyle = HASHP.get('lines') === 'black' ? '#8c8c8c' : '#7cc0ea';
     g.fillRect(x0 + 1, STAFF_BASE[0] - 0.15, L - 2, 0.3);   // alsó pótvonal (C4): folytonos, vékonyabb, halványabb
+  }
+  if (LY.slots) {
     g.fillStyle = '#dedad2'; g.fillRect(x0 + 0.6, 0, L - 1.2, 4.5);                       // fésű
     for (let i = 0; i < LY.slots.n; i++) { g.fillStyle = '#c9c3b8'; g.fillRect(x0 + LY.slots.x0 + i * LY.slots.step - 1.12, 1, 2.25, 3.5); }
     for (const n of notes) {
@@ -286,12 +293,12 @@ function drawCard(g, x0, notes, dim) {
       g.fillStyle = off ? '#b9a9a9' : '#c0271f'; g.beginPath(); g.ellipse(x0 + n.x, u, 1.5, 2.25, 0, 0, 7); g.fill();   // fej
     }
   } else {
-    for (let v = 0; v < NST; v++) { g.save(); g.translate(x0 + 2.6, STAFF_BASE[v] + 6); g.scale(1, -1); g.font = 'bold 6.5px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(VOICE[v], 0, 0); g.restore(); }
-    for (const n of notes) { g.save(); g.translate(x0 + n.x, posOf(n.k)); g.rotate(0.35); g.beginPath(); g.ellipse(0, 0, 1.15, 0.95, 0, 0, 7);
+    if (!LY.clef) for (let v = 0; v < NST; v++) { g.save(); g.translate(x0 + 2.6, STAFF_BASE[v] + 6); g.scale(1, -1); g.font = 'bold 6.5px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText(VOICE[v], 0, 0); g.restore(); }
+    for (const n of notes) { g.save(); g.translate(x0 + n.x, posOf(n.k)); g.rotate(0.35); g.beginPath(); g.ellipse(0, 0, (LY.head || [1.15])[0], (LY.head || [0, 0.95])[1], 0, 0, 7);
       g.fillStyle = dim && dim(n) ? '#999' : '#111'; g.fill(); g.restore(); }
   }
 }
-const SIM_CARDS = [presetNotes(PRESETS[0][1]), presetNotes(PRESETS[LY.slots ? 2 : 1][1])];
+const SIM_CARDS = [presetNotes(PRESETS[0][1]), presetNotes(PRESETS[LY.slots || LAYOUT_ID === 'kartya' ? 2 : 1][1])];
 let simCard = 0, simT0 = 0;
 const sim = document.createElement('canvas'); sim.width = 1280; sim.height = 720;
 function drawSim(now) {
@@ -766,7 +773,7 @@ function scrInit() {
     if (d.moved) return;
     // koppintás: hangjegy be/ki a kártya látható részén
     const cardX = d.mm.x - (1.6 - scr.pull);
-    if (d.mm.x > -0.2 || cardX < (LY.slots ? 1.5 : 6) || cardX > LY.CARD_L - 1.5) return;
+    if (d.mm.x > -0.2 || cardX < (LY.slots ? 1.5 : LY.clef ? 11 : 6) || cardX > LY.CARD_L - 1.5) return;
     const k = kFromU(d.mm.y); if (k < 0) return;
     if ($('scrCard').value !== 'own') { $('scrCard').value = 'own'; }
     if (LY.slots) {          // gyufa: a legközelebbi résbe; ugyanoda koppintva kiveszi, máshova: áthelyezi
@@ -791,7 +798,7 @@ $('play2').onclick = async () => {
   if (!scr.cv) scrInit();
   scrLoadCard();
 };
-document.querySelectorAll(LY.slots ? '.ly-satb' : '.ly-gyufa').forEach(e => e.remove());
+document.querySelectorAll(['.ly-gyufa', '.ly-satb', '.ly-kartya'].filter(c => c !== '.ly-' + LAYOUT_ID).join(',')).forEach(e => e.remove());
 </script>
 </body>
 </html>
