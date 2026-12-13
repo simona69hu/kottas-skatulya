@@ -313,7 +313,7 @@ function drawSim(now) {
   const dx = -pull;
   g.fillStyle = '#e9e6df'; g.fillRect(dx - 1.6, 0, 1.6, HY);                  // homloklap
   g.fillStyle = '#f2efe8'; g.fillRect(dx, Y0 - 1.5, LY.CARD_L + 3, CARD_W + 3); // fiók
-  g.save(); g.translate(0, Y0); drawCard(g, dx + 1.4, SIM_CARDS[simCard]); g.restore();
+  g.save(); g.translate(0, Y0 + Number(hp.get('off') || 0)); g.scale(1, Number(hp.get('scl') || 1)); drawCard(g, dx + 1.4, SIM_CARDS[simCard]); g.restore();
   const gr = g.createLinearGradient(0, 0, -3, 0); gr.addColorStop(0, 'rgba(0,0,0,0.35)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
   g.fillStyle = gr; g.fillRect(-3, 0, 3, HY);
   g.fillStyle = '#f4f2ec'; g.fillRect(0, 0, 51.4, HY);
@@ -451,26 +451,56 @@ function processFrame(now) {
     } }
   // fekete (pl. UV-nyomtatott) vonalak: vékony, a sáv teljes szélességén átfutó sötét csíkok
   { const dp = new Float32Array(NU);
-    for (let iu = 0; iu < NU; iu++) { let c = 0; for (let iv = 0; iv < NV; iv++) if (vals[iv * NU + iu] < thr) c++; dp[iu] = c / NV; }
+    const NVL = 6;   // csak a szél melletti sorok: a vonalak itt jelennek meg először
+    for (let iu = 0; iu < NU; iu++) { let c = 0; for (let iv = 0; iv < NVL; iv++) if (vals[iv * NU + iu] < thr) c++; dp[iu] = c / NVL; }
     let st = -1;
     for (let iu = 0; iu <= NU; iu++) {
       const on = iu < NU && dp[iu] >= 0.85;
       if (on && st < 0) st = iu;
       if (!on && st >= 0) { const w = (iu - st) * CARD_W / NU; if (w <= 1.0) peaks.push(((st + iu) / 2) * CARD_W / NU); st = -1; }
     } }
-  const pairs = [];
-  for (const L of LINES) {
-    const pred = (L - calib.b) / calib.a;
-    let bestP = null, bd = 0.6;
-    for (const p of peaks) { const dd = Math.abs(p - pred); if (dd < bd) { bd = dd; bestP = p; } }
-    if (bestP !== null) pairs.push([bestP, L]);
+  // Kalibráció: a látott vonalakhoz keressük a legjobban illeszkedő nyújtást (a) és eltolást (b).
+  // Globális keresés, mert az igazi skatulyában a betét magasabban/mélyebben és oldalt elcsúszva ülhet.
+  if (NST === 1 && peaks.length >= 3) {
+    let best = null;
+    for (let a = 0.75; a <= 1.3001; a += 0.01) {
+      for (const p of peaks) for (const L0 of LINES) {
+        const b = L0 - a * p;
+        let cnt = 0, res = 0; const pr = [];
+        for (const L of LINES) {
+          const pred = (L - b) / a; let bd = 0.45, bp = null;
+          for (const q of peaks) { const dd = Math.abs(q - pred); if (dd < bd) { bd = dd; bp = q; } }
+          if (bp !== null) { cnt++; res += bd; pr.push([bp, L]); }
+        }
+        const score = cnt * 10 - res * 2 - 0.25 * Math.abs(b - calib.b) - 2 * Math.abs(a - calib.a);
+        if (!best || score > best.score) best = { score, cnt, pr };
+      }
+    }
+    if (best && best.cnt >= 3) {
+      let sx = 0, sy = 0, sxx = 0, sxy = 0; const n = best.pr.length;
+      for (const [x, y] of best.pr) { sx += x; sy += y; sxx += x * x; sxy += x * y; }
+      let a = (n * sxy - sx * sy) / (n * sxx - sx * sx); if (!isFinite(a)) a = 1;
+      a = Math.min(1.3, Math.max(0.75, a)); const b = (sy - a * sx) / n;
+      const jump = Math.abs(b - calib.b) > 1.0 || Math.abs(a - calib.a) > 0.05;
+      const k = jump && best.cnt >= 4 ? 1 : 0.3;
+      calib.a += (a - calib.a) * k; calib.b += (b - calib.b) * k; calib.n = best.cnt;
+    }
   }
-  if (pairs.length >= 3) {
-    let sx = 0, sy = 0, sxx = 0, sxy = 0; const n = pairs.length;
-    for (const [x, y] of pairs) { sx += x; sy += y; sxx += x * x; sxy += x * y; }
-    let a = (n * sxy - sx * sy) / (n * sxx - sx * sx); if (!isFinite(a)) a = 1;
-    a = Math.min(1.2, Math.max(0.83, a)); const b = (sy - a * sx) / n;
-    calib.a += (a - calib.a) * 0.3; calib.b += (b - calib.b) * 0.3;
+  else if (NST > 1) {         // több sor: helyi illesztés a megszokott helyzet körül
+    const pairs = [];
+    for (const L of LINES) {
+      const pred = (L - calib.b) / calib.a;
+      let bestP = null, bd = 0.6;
+      for (const p of peaks) { const dd = Math.abs(p - pred); if (dd < bd) { bd = dd; bestP = p; } }
+      if (bestP !== null) pairs.push([bestP, L]);
+    }
+    if (pairs.length >= 3) {
+      let sx = 0, sy = 0, sxx = 0, sxy = 0; const n = pairs.length;
+      for (const [x, y] of pairs) { sx += x; sy += y; sxx += x * x; sxy += x * y; }
+      let a = (n * sxy - sx * sy) / (n * sxx - sx * sx); if (!isFinite(a)) a = 1;
+      a = Math.min(1.2, Math.max(0.83, a)); const b = (sy - a * sx) / n;
+      calib.a += (a - calib.a) * 0.3; calib.b += (b - calib.b) * 0.3;
+    }
   }
   // ---- mozgásirány: a sötét minta eltolódása a sáv mentén (+ = kifelé, húzás) ----
   const mask = new Uint8Array(NU * NV);
@@ -503,19 +533,19 @@ function processFrame(now) {
       if (len >= LY.RUN[0] && len <= LY.RUN[1]) {
         const uc = ((st + iu) / 2) * CARD_W / NU, ut = calib.a * uc + calib.b;
         const kk = kFromU(ut);
-        if (kk >= 0) inner.push({ k: kk, u: ut });
+        if (kk >= 0) inner.push({ k: kk, u: ut, uc });
       }
       st = -1;
     }
   }
   state.recent = state.recent.filter(r => frameNo - r.f <= 2);
   for (const r of inner) {
-    const cont = state.recent.some(q => q.f < frameNo && Math.abs(q.u - r.u) < 0.7);
+    const cont = state.recent.some(q => q.f < frameNo && Math.abs(q.uc - r.uc) < 0.7);
     if (!cont && state.motion > -0.25 && now - state.lastTrig[r.k] > 110) {
       state.lastTrig[r.k] = now; play(r.k); played.push(r.k); onNote(r.k);
     }
   }
-  for (const r of inner) state.recent.push({ f: frameNo, u: r.u });
+  for (const r of inner) state.recent.push({ f: frameNo, uc: r.uc });
   return { corners, P, inner, s };
 }
 
