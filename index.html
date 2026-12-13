@@ -137,6 +137,7 @@ const COLS = { B: '#7fd1ff', T: '#9dffa8', A: '#ffb3e0', S: '#f2c14e' };
 const PANS = { B: -0.45, T: -0.15, A: 0.15, S: NST === 1 ? 0 : 0.45 };
 const NK = 13 * NST;                        // hanghely-kód: k = sor·13 + j
 const LINES = []; for (const b of STAFF_BASE) for (const j of [2, 4, 6, 8, 10]) LINES.push(b + j * STEP);
+const CAL_LINES = NST === 1 ? [STAFF_BASE[0], ...LINES] : LINES;   // egysoros kottán az alsó pótvonal (C) is kalibrál
 const DOT_VEC = [3 - CARD_W / 2, 4.25];     // tájolópont a csík közepéhez képest (u, befelé)
 const NU = Math.round(CARD_W / 0.2), NV = 16;                    // mintavételi rács (0,2 × 0,2 mm)
 function posOf(k) { return STAFF_BASE[Math.floor(k / 13)] + (k % 13) * STEP; }
@@ -397,6 +398,10 @@ function drawSim(now) {
 /* ================== Kép-feldolgozás ================== */
 let pose = null, lostFrames = 99, frameNo = 0;
 let calib = { a: 1, b: 0 };                 // u_valódi = a*u + b
+// az utolsó jó kalibrációt megjegyezzük (elrendezésenként), így a következő indításkor az első kihúzás is pontos
+const CALIB_KEY = 'kottas-skatulya-calib-' + LAYOUT_ID;
+try { const c = JSON.parse(localStorage.getItem(CALIB_KEY) || 'null'); if (c && !simMode && Math.abs(c.a - 1) < 0.3 && Math.abs(c.b) < 6) calib = { a: c.a, b: c.b, n: 0 }; } catch (e) {}
+function saveCalib() { if (simMode) return; try { localStorage.setItem(CALIB_KEY, JSON.stringify({ a: calib.a, b: calib.b })); } catch (e) {} }
 const state = { cool: new Uint8Array(NU), far: new Uint8Array(NU).fill(9), fresh: new Int32Array(NU).fill(-99), prevNear: null, lastTrig: new Float64Array(NK), prevMask: null, motion: 0 };
 const played = []; window.__played = played;
 let lastDebug = null;
@@ -489,7 +494,7 @@ function processFrame(now) {
   if (crop.width !== bw || crop.height !== bh) { crop.width = bw; crop.height = bh; }
   cctx.drawImage(src, bx0, by0, bw, bh, 0, 0, bw, bh);
   const cd = cctx.getImageData(0, 0, bw, bh).data;
-  const vals = new Float32Array(NU * NV), cy = new Float32Array(NU * NV);
+  const vals = new Float32Array(NU * NV), cy = new Float32Array(NU * NV), vio = new Uint8Array(NU * NV);
   let refs = [];
   for (let iv = 0; iv < NV; iv++) {
     const v = v0 + (iv + 0.5) * (v1 - v0) / NV;
@@ -500,7 +505,8 @@ function processFrame(now) {
       const p = (yi * bw + xi) * 4, r = cd[p], g = cd[p + 1], b = cd[p + 2];
       const mx = Math.max(g, b);     // a piros gyufafej is „sötét” (csak a zöld és a kék csatornát nézzük)
       vals[iv * NU + iu] = mx;
-      cy[iv * NU + iu] = (b - r > 35 && g - r > 5) ? 1 : 0;
+      if (b - r > 45 && g - r < 30) vio[iv * NU + iu] = 1;   // lila (violinkulcs): nem vonal
+      cy[iv * NU + iu] = (b - r > 45 && g - r > 45) ? 1 : 0;   // valódi cián (a lila violinkulcs NEM)
       refs.push(mx);
     }
   }
@@ -514,51 +520,88 @@ function processFrame(now) {
     rowThr[iv] = Math.max(row[Math.floor(NU * 0.85)], white * 0.55) * S.dark;
   }
   // ---- kalibráció a cián vonalakból ----
-  const prof = new Float32Array(NU);
-  // vonal = cián VAGY sötét (fekete vonalas kártya is működik); csak a keskeny (≤ 1 mm) csúcsok számítanak vonalnak
-  for (let iu = 0; iu < NU; iu++) { let c = 0; for (let iv = 0; iv < NV; iv++) { const i = iv * NU + iu; if (cy[i] || vals[i] < rowThr[iv]) c++; } prof[iu] = c / NV; }
+  // Vonal = cián, VAGY a helyi papírnál legalább 15%-kal sötétebb keskeny csík (a vékony fekete és a halvány
+  // szürke pótvonal is). A vonal kissé ferdén futhat át a sávon, ezért soronként ±1 oszlopnyit „hízlalunk”.
+  const lineDark = new Uint8Array(NU * NV);
+  for (let iv = 0; iv < NV; iv++) {
+    const row = Array.from(vals.subarray(iv * NU, (iv + 1) * NU)).sort((a, b) => a - b);
+    const lt = row[Math.floor(NU * 0.85)] * 0.85;
+    for (let iu = 0; iu < NU; iu++) {
+      let on = 0;
+      for (let d = -1; d <= 1; d++) { const j = iu + d; if (j < 0 || j >= NU) continue; const i = iv * NU + j; if (cy[i] || (vals[i] < lt && !vio[i])) { on = 1; break; } }
+      lineDark[iv * NU + iu] = on;
+    }
+  }
   const peaks = [];
-  { let st = -1;
-    for (let iu = 0; iu <= NU; iu++) {
-      const on = iu < NU && prof[iu] >= 0.85;
-      if (on && st < 0) st = iu;
-      if (!on && st >= 0) { if ((iu - st) * CARD_W / NU <= 1.0) peaks.push(((st + iu) / 2) * CARD_W / NU); st = -1; }
-    } }
-  // fekete (pl. UV-nyomtatott) vonalak: vékony, a sáv teljes szélességén átfutó sötét csíkok
-  { const dp = new Float32Array(NU);
-    const NVL = 6;   // csak a szél melletti sorok: a vonalak itt jelennek meg először
-    for (let iu = 0; iu < NU; iu++) { let c = 0; for (let iv = 0; iv < NVL; iv++) if (vals[iv * NU + iu] < rowThr[iv]) c++; dp[iu] = c / NVL; }
+  const findPeaks = (r0, r1, minFrac) => {
+    const pr = new Float32Array(NU);
+    for (let iu = 0; iu < NU; iu++) { let c = 0; for (let iv = r0; iv < r1; iv++) c += lineDark[iv * NU + iu]; pr[iu] = c / (r1 - r0); }
     let st = -1;
     for (let iu = 0; iu <= NU; iu++) {
-      const on = iu < NU && dp[iu] >= 0.85;
+      const on = iu < NU && pr[iu] >= minFrac;
       if (on && st < 0) st = iu;
-      if (!on && st >= 0) { const w = (iu - st) * CARD_W / NU; if (w <= 1.0) peaks.push(((st + iu) / 2) * CARD_W / NU); st = -1; }
-    } }
+      if (!on && st >= 0) {
+        const w = (iu - st) * CARD_W / NU;
+        if (w <= 1.3) { const c = ((st + iu) / 2) * CARD_W / NU; if (!peaks.some(q => Math.abs(q - c) < 0.3)) peaks.push(c); }
+        st = -1;
+      }
+    }
+    return pr;
+  };
+  const prof = findPeaks(0, NV, 0.8);
+  findPeaks(0, 6, 0.85);    // a szél melletti sorok: kihúzás elején a vonalak itt jelennek meg először
   // Kalibráció: a látott vonalakhoz keressük a legjobban illeszkedő nyújtást (a) és eltolást (b).
   // Globális keresés, mert az igazi skatulyában a betét magasabban/mélyebben és oldalt elcsúszva ülhet.
+  // Gyufafej (széles sötét folt) oszlopaiban a kerek fej széle keskeny „vonalnak” látszhat: az ott talált csúcsokat eldobjuk.
+  const blobCol = new Uint8Array(NU);
+  for (let iv = 0; iv < NV; iv++) {
+    let st = -1;
+    for (let iu = 0; iu <= NU; iu++) {
+      const on = iu < NU && vals[iv * NU + iu] < rowThr[iv];
+      if (on && st < 0) st = iu;
+      if (!on && st >= 0) { if ((iu - st) * CARD_W / NU >= 1.5) for (let j = Math.max(0, st - 2); j < Math.min(NU, iu + 2); j++) blobCol[j] = 1; st = -1; }
+    }
+  }
+  for (let i = peaks.length - 1; i >= 0; i--) if (blobCol[Math.min(NU - 1, Math.floor(peaks[i] * NU / CARD_W))]) peaks.splice(i, 1);
   if (NST === 1 && peaks.length >= 3) {
     let best = null;
     for (let a = 0.75; a <= 1.3001; a += 0.01) {
-      for (const p of peaks) for (const L0 of LINES) {
+      for (const p of peaks) for (const L0 of CAL_LINES) {
         const b = L0 - a * p;
         let cnt = 0, res = 0; const pr = [];
-        for (const L of LINES) {
+        for (const L of CAL_LINES) {
           const pred = (L - b) / a; let bd = 0.45, bp = null;
           for (const q of peaks) { const dd = Math.abs(q - pred); if (dd < bd) { bd = dd; bp = q; } }
           if (bp !== null) { cnt++; res += bd; pr.push([bp, L]); }
         }
-        const score = cnt * 10 - res * 2 - 0.25 * Math.abs(b - calib.b) - 2 * Math.abs(a - calib.a);
+        // A vonalsor ismétlődő minta: két vonallal elcsúsztatva is sok vonal „stimmel”.
+        // Ezért büntetjük azokat a látott vonalakat, amelyek a kotta területére esnek, de nem magyarázza meg őket egy kottavonal sem.
+        let unexp = 0;
+        for (const q of peaks) {
+          const uq = a * q + b;
+          if (uq < STAFF_BASE[0] - 1.2 || uq > CARD_W) continue;
+          let ok = false; for (const L of CAL_LINES) if (Math.abs(uq - L) < 0.45 * a) { ok = true; break; }
+          if (!ok) unexp++;
+        }
+        const score = cnt * 10 - res * 2 - unexp * 6 - 0.25 * Math.abs(b - calib.b) - 2 * Math.abs(a - calib.a) - 0.3 * Math.abs(b);
         if (!best || score > best.score) best = { score, cnt, pr };
       }
     }
-    if (best && best.cnt >= 3) {
+    if (best && best.cnt >= 4) {
       let sx = 0, sy = 0, sxx = 0, sxy = 0; const n = best.pr.length;
       for (const [x, y] of best.pr) { sx += x; sy += y; sxx += x * x; sxy += x * y; }
       let a = (n * sxy - sx * sy) / (n * sxx - sx * sx); if (!isFinite(a)) a = 1;
       a = Math.min(1.3, Math.max(0.75, a)); const b = (sy - a * sx) / n;
-      const jump = Math.abs(b - calib.b) > 1.0 || Math.abs(a - calib.a) > 0.05;
-      const k = jump && best.cnt >= 4 ? 1 : 0.3;
-      calib.a += (a - calib.a) * k; calib.b += (b - calib.b) * k; calib.n = best.cnt;
+      const jump = Math.abs(b - calib.b) > 0.6 || Math.abs(a - calib.a) > 0.05;
+      if (!jump) { calib.a += (a - calib.a) * 0.3; calib.b += (b - calib.b) * 0.3; calib.n = best.cnt; state.cand = null; if (frameNo % 30 === 0) saveCalib(); }
+      else {
+        // nagy ugrás csak akkor, ha több egymás utáni képkocka ugyanazt mutatja (a violinkulcs vagy a fiók széle egy-egy képkockán megtéveszthet)
+        const c = state.cand;
+        if (c && Math.abs(c.b - b) < 0.5 && Math.abs(c.a - a) < 0.04) { c.n++; c.a = (c.a + a) / 2; c.b = (c.b + b) / 2; }
+        else state.cand = { a, b, n: 1 };
+        const need = calib.n ? 5 : 3;      // az első beállás gyorsabb, később óvatosabb
+        if (state.cand.n >= need && best.cnt >= (calib.n ? 5 : 4)) { calib.a = state.cand.a; calib.b = state.cand.b; calib.n = best.cnt; state.cand = null; saveCalib(); }
+      }
     }
   }
   else if (NST > 1) {         // több sor: helyi illesztés a megszokott helyzet körül
@@ -593,6 +636,7 @@ function processFrame(now) {
         e /= n; if (e < bestE - 1e-6) { bestE = e; bestD = d; }
       }
       state.motion += (bestD - state.motion) * 0.35;
+      if (state.motion < -0.4) state.lastBack = now; if (state.motion > 0.4) state.lastFwd = now;
     } else state.motion *= 0.8;
   }
   state.prevMask = mask;
@@ -634,7 +678,7 @@ function processFrame(now) {
     let closed = 0, fresh = 0;
     for (let iu = r.st; iu < r.en; iu++) { closed += state.cool[iu]; if (frameNo - state.fresh[iu] <= 6) fresh++; }
     const n = r.en - r.st;
-    if (closed * 2 < n && fresh * 2 >= n && state.motion > -0.25 && now - state.lastTrig[r.k] > 110) {
+    if (closed * 2 < n && fresh * 2 >= n && state.motion > -0.25 && !(now - (state.lastBack || -1e9) < 500 && (state.lastFwd || -1e9) < (state.lastBack || -1e9)) && now - state.lastTrig[r.k] > 110) {
       state.lastTrig[r.k] = now; play(r.k); played.push(r.k); onNote(r.k);
       for (let iu = Math.max(0, r.st - 2); iu < Math.min(NU, r.en + 2); iu++) state.cool[iu] = 1;
     }
@@ -642,7 +686,7 @@ function processFrame(now) {
   // Becsukás: a fej a szél alá csúszik és eltűnik → visszafelé is megszólal.
   if (darkCols <= NU * 0.35 && state.motion < -0.25) {
     for (const r of state.prevInner || []) {
-      let gone = 0; for (let iu = r.st; iu < r.en; iu++) if (near[iu] > 3) gone++;
+      let gone = 0; for (let iu = r.st; iu < r.en; iu++) if (near[iu] >= 2) gone++;
       const n = r.en - r.st;
       if (gone * 2 >= n && !inner.some(q => Math.abs(q.uc - r.uc) < 1.0) && now - state.lastTrig[r.k] > 110) {
         state.lastTrig[r.k] = now; play(r.k); played.push(r.k); onNote(r.k);
