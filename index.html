@@ -740,8 +740,18 @@ async function begin(useSim) {
   try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) {}
   if (useSim) { simMode = true; src = sim; }
   else {
+    setStatus('Kamera indítása…');
     try { await startCamera(); }
-    catch (e) { setStatus('Nem indult el a kamera: ' + (e.message || e) + ' – engedélyezd a kamerát, vagy próbáld a szimulációt.'); }
+    catch (e) {
+      // ha a megjegyzett kamera nem indul, próbáljuk az alapértelmezettel
+      try { S.cam = ''; save(); setupTrack(await openStream(null)); }
+      catch (e2) { setStatus('Nem indult el a kamera: ' + (e2.message || e2) + ' – engedélyezd a kamerát, zárd be a többi kamerás appot, vagy próbáld a szimulációt.'); }
+    }
+    setTimeout(async () => {
+      if (src && src.readyState >= 2 && src.videoWidth) return;
+      setStatus('A kamera nem ad képet. Zárd be a többi kamerás appot (pl. a fotó appot), aztán töltsd újra az oldalt.');
+      try { S.cam = ''; save(); setupTrack(await openStream(null)); } catch (e) {}
+    }, 5000);
   }
   requestAnimationFrame(loop);
 }
