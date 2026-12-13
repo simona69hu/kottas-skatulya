@@ -62,6 +62,7 @@
   <div id="scrTop">
     <select id="scrCard"></select>
     <button id="scrClear">Törlés</button>
+    <button id="scrMute" title="Némítás (kamerás próbához)">🔊</button>
     <span class="sp"></span>
     <select id="scrTimbre"><option value="box">Zenélődoboz</option><option value="celesta">Cseleszta</option><option value="flute">Furulya</option><option value="choir">Kórus</option></select>
     <button id="scrBack">✕</button>
@@ -566,7 +567,7 @@ function scrDraw() {
   g.fillStyle = gr; g.fillRect(-3, -3, 3, 36);
   g.fillStyle = '#f6f4ee'; g.fillRect(0, -3, 60, 36);
   g.fillStyle = '#ec008c'; g.fillRect(2.5, 0, 1.5, 30); g.beginPath(); g.arc(7.5, 3, 1.3, 0, 7); g.fill();
-  g.save(); g.translate(16, 15); g.scale(1, -1); g.rotate(-Math.PI / 2); g.fillStyle = '#ec008c'; g.font = 'bold 4px system-ui'; g.textAlign = 'center'; g.fillText('Zsófinak', 0, 0); g.restore();
+  // (a „Zsófinak” felirat a valódi skatulyán az alján van, a tetején csak a csík és a pötty)
 }
 function scrToMM(ev) {
   const r = scr.cv.getBoundingClientRect(), dpr = scr.cv.width / r.width;
@@ -580,7 +581,7 @@ function scrSetPull(p) {
   if (p > old) {
     for (const n of scr.notes) {
       const cross = 1.6 + n.x;                     // ekkora húzásnál ér ki a hangfej közepe
-      if (old < cross && p >= cross) { play(n.k); scrMel(n.k); }
+      if (old < cross && p >= cross) { if (!scr.mute) play(n.k); scrMel(n.k); }
     }
   }
   scrDraw();
@@ -596,6 +597,7 @@ function scrInit() {
   sel.onchange = scrLoadCard;
   $('scrTimbre').value = S.timbre; $('scrTimbre').onchange = () => { S.timbre = $('scrTimbre').value; save(); };
   $('scrClear').onclick = () => { $('scrCard').value = 'own'; scr.notes = []; scrSaveOwn(); scr.pull = 0; scrDraw(); };
+  $('scrMute').onclick = () => { scr.mute = !scr.mute; $('scrMute').textContent = scr.mute ? '🔇' : '🔊'; };
   $('scrBack').onclick = () => { $('scr').style.display = 'none'; $('start').style.display = 'flex'; };
   scr.cv.addEventListener('pointerdown', ev => {
     scr.cv.setPointerCapture(ev.pointerId);
