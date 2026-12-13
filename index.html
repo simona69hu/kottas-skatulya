@@ -286,7 +286,7 @@ function drawCard(g, x0, notes, dim) {
   }
   if (LY.slots) {
     g.fillStyle = '#dedad2'; g.fillRect(x0 + 0.6, 0, L - 1.2, 4.5);                       // fésű
-    for (let i = 0; i < LY.slots.n; i++) { g.fillStyle = '#c9c3b8'; g.fillRect(x0 + LY.slots.x0 + i * LY.slots.step - 1.12, 1, 2.25, 3.5); }
+    for (let i = 0; i < LY.slots.n; i++) { g.fillStyle = '#c9c3b8'; g.fillRect(x0 + LY.slots.x0 + i * LY.slots.step - 0.88, 1, 1.75, 3.5); }
     for (const n of notes) {
       const u = posOf(n.k), off = dim && dim(n);
       g.fillStyle = off ? '#d8d2c6' : '#e6c590'; g.fillRect(x0 + n.x - 1, 1, 2, u - 1);       // szál
