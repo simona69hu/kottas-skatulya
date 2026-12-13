@@ -274,8 +274,8 @@ function drawCard(g, x0, notes, dim) {
   if (HASHP.get('lines') === 'black') g.fillStyle = '#151515';      // próba: UV-nyomtatott fekete vonalak
   for (const l of LINES) g.fillRect(x0 + lx, l - lw / 2, L - lx - 1, lw);
   if (LY.slots) {
-    g.fillStyle = '#7cc0ea';
-    for (let i = 0; i < LY.slots.n; i++) g.fillRect(x0 + LY.slots.x0 + i * LY.slots.step - 1.7, STAFF_BASE[0] - 0.2, 3.4, 0.4);   // alsó pótvonal (C4): vékonyabb, halványabb
+    g.fillStyle = HASHP.get('lines') === 'black' ? '#8c8c8c' : '#7cc0ea';
+    g.fillRect(x0 + 1, STAFF_BASE[0] - 0.15, L - 2, 0.3);   // alsó pótvonal (C4): folytonos, vékonyabb, halványabb
     g.fillStyle = '#dedad2'; g.fillRect(x0 + 0.6, 0, L - 1.2, 4.5);                       // fésű
     for (let i = 0; i < LY.slots.n; i++) { g.fillStyle = '#c9c3b8'; g.fillRect(x0 + LY.slots.x0 + i * LY.slots.step - 1.12, 1, 2.25, 3.5); }
     for (const n of notes) {
