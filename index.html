@@ -84,6 +84,7 @@
   <div id="toolbar">
     <button id="bGear" title="Beállítások">⚙</button>
     <button id="bTorch" title="Lámpa" style="display:none">🔦</button>
+    <button id="bFocus" title="Élesítés" style="display:none">◎</button>
   </div>
   <div id="melody"></div>
   <div id="panel">
@@ -101,6 +102,9 @@
     <label>Tinta-érzékenység<input id="sDark" type="range" min="0.25" max="0.75" step="0.01" value="0.5"></label>
     <label>Magenta-érzékenység<input id="sMag" type="range" min="15" max="90" step="1" value="40"></label>
     <label>Szólamok (koppintással ki/be)<span id="voiceBox" class="vbox"></span></label>
+    <label>Kamera<select id="sCam"></select></label>
+    <label id="sFocusRow" style="display:none">Kézi fókusz (közel ↔ távol)<input id="sFocus" type="range"></label>
+    <label id="sZoomRow" style="display:none">Nagyítás<input id="sZoom" type="range"></label>
     <label>Hibakereső nézet<input id="sDebug" type="checkbox"></label>
     <div class="row"><button id="bScale">Skála próba</button><button id="bClose">Bezár</button></div>
   </div>
@@ -217,18 +221,62 @@ const view = $('view'), vctx = view.getContext('2d');
 const low = document.createElement('canvas'), lctx = low.getContext('2d', { willReadFrequently: true });
 const crop = document.createElement('canvas'), cctx = crop.getContext('2d', { willReadFrequently: true });
 
+async function openStream(deviceId) {
+  if (stream) stream.getTracks().forEach(t => t.stop());
+  const v = { width: { ideal: 1920 }, height: { ideal: 1080 } };
+  if (deviceId) v.deviceId = { exact: deviceId }; else v.facingMode = { ideal: 'environment' };
+  stream = await navigator.mediaDevices.getUserMedia({ audio: false, video: v });
+  const vid = $('vid'); vid.srcObject = stream; await vid.play(); src = vid;
+  return stream.getVideoTracks()[0];
+}
+// A főkamerát keressük: sok telefonon a böngésző alapból a fix fókuszú nagylátószögűt adja (ettől homályos).
+function guessMainBack(devs) {
+  const back = devs.filter(d => /back|rear|hátsó|environment/i.test(d.label));
+  const c0 = back.find(d => /camera2 0\b|camera 0\b|\b0, facing back/i.test(d.label));
+  return (c0 || back[0] || devs[0] || {}).deviceId;
+}
 async function startCamera() {
-  const vid = $('vid');
-  stream = await navigator.mediaDevices.getUserMedia({ audio: false,
-    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
-  vid.srcObject = stream; await vid.play();
-  src = vid;
-  const track = stream.getVideoTracks()[0];
+  let track = await openStream(S.cam || null);
+  try {
+    const devs = (await navigator.mediaDevices.enumerateDevices()).filter(d => d.kind === 'videoinput');
+    if (!S.cam && devs.length > 1) {
+      const id = guessMainBack(devs);
+      if (id && id !== track.getSettings().deviceId) { track = await openStream(id); }
+    }
+    const sel = $('sCam');
+    sel.innerHTML = devs.map((d, i) => `<option value="${d.deviceId}">${d.label || 'Kamera ' + (i + 1)}</option>`).join('');
+    sel.value = track.getSettings().deviceId || '';
+    sel.onchange = async () => { S.cam = sel.value; save(); setupTrack(await openStream(S.cam)); };
+  } catch (e) {}
+  setupTrack(track);
+}
+function setupTrack(track) {
   try {
     const caps = track.getCapabilities ? track.getCapabilities() : {};
     if (caps.torch) { $('bTorch').style.display = ''; let on = false;
       $('bTorch').onclick = () => { on = !on; track.applyConstraints({ advanced: [{ torch: on }] }); }; }
-    if (caps.focusMode && caps.focusMode.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+    if (caps.focusMode && caps.focusMode.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {});
+    // Élesítés gomb (egyszeri fókusz), ha a kamera tudja
+    const bF = $('bFocus');
+    if (caps.focusMode && caps.focusMode.includes('single-shot')) { bF.style.display = '';
+      bF.onclick = async () => { try { await track.applyConstraints({ advanced: [{ focusMode: 'single-shot' }] });
+        setTimeout(() => track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] }).catch(() => {}), 1500); } catch (e) {} }; }
+    else bF.style.display = 'none';
+    // kézi fókusz-távolság
+    const fr = $('sFocusRow'), fs = $('sFocus');
+    if (caps.focusDistance && caps.focusDistance.max > caps.focusDistance.min) {
+      fr.style.display = ''; fs.min = caps.focusDistance.min; fs.max = caps.focusDistance.max; fs.step = caps.focusDistance.step || 0.01;
+      fs.value = track.getSettings().focusDistance || caps.focusDistance.min;
+      fs.oninput = () => track.applyConstraints({ advanced: [{ focusMode: 'manual', focusDistance: Number(fs.value) }] }).catch(() => {});
+    } else fr.style.display = 'none';
+    // nagyítás: kicsit távolabbról is elég nagy a kép (élesebb lehet)
+    const zr = $('sZoomRow'), zs = $('sZoom');
+    if (caps.zoom && caps.zoom.max > caps.zoom.min) {
+      zr.style.display = ''; zs.min = caps.zoom.min; zs.max = Math.min(caps.zoom.max, 4); zs.step = caps.zoom.step || 0.1;
+      zs.value = S.zoom || track.getSettings().zoom || caps.zoom.min;
+      const ap = () => track.applyConstraints({ advanced: [{ zoom: Number(zs.value) }] }).catch(() => {});
+      zs.oninput = () => { S.zoom = Number(zs.value); save(); ap(); }; if (S.zoom) ap();
+    } else zr.style.display = 'none';
   } catch (e) {}
 }
 
@@ -579,6 +627,17 @@ function processFrame(now) {
       for (let iu = Math.max(0, r.st - 2); iu < Math.min(NU, r.en + 2); iu++) state.cool[iu] = 1;
     }
   }
+  // Becsukás: a fej a szél alá csúszik és eltűnik → visszafelé is megszólal.
+  if (darkCols <= NU * 0.35 && state.motion < -0.25) {
+    for (const r of state.prevInner || []) {
+      let gone = 0; for (let iu = r.st; iu < r.en; iu++) if (near[iu] > 3) gone++;
+      const n = r.en - r.st;
+      if (gone * 2 >= n && !inner.some(q => Math.abs(q.uc - r.uc) < 1.0) && now - state.lastTrig[r.k] > 110) {
+        state.lastTrig[r.k] = now; play(r.k); played.push(r.k); onNote(r.k);
+      }
+    }
+  }
+  state.prevInner = inner.slice();
   return { corners, P, inner, s };
 }
 
