@@ -33,6 +33,14 @@
   #melody { position:absolute; left:0; right:0; bottom:max(14px, env(safe-area-inset-bottom)); text-align:center; font-size:1.5rem; font-weight:700;
             letter-spacing:.08em; text-shadow:0 1px 4px #000; white-space:nowrap; overflow:hidden; padding:0 10px; }
   #melody span.new { color:var(--gold); }
+  #scr { position:fixed; inset:0; display:none; flex-direction:column; background:radial-gradient(ellipse at 50% 40%, #3a1a2a 0%, #14090f 75%); }
+  #scrTop { display:flex; gap:8px; align-items:center; padding:max(10px, env(safe-area-inset-top)) 12px 6px; flex-wrap:wrap; }
+  #scrTop select, #scrTop button { font-size:.95rem; padding:.45em .7em; border-radius:10px; border:0; background:#3b2030; color:#fff; }
+  #scrTop .sp { flex:1; }
+  #scrCv { flex:1; width:100%; touch-action:none; }
+  #scrHelp { text-align:center; font-size:.9rem; opacity:.8; padding:4px 12px 2px; }
+  #scrMel { text-align:center; font-size:1.4rem; font-weight:700; letter-spacing:.08em; min-height:2em; padding-bottom:max(10px, env(safe-area-inset-bottom)); }
+  #scrMel span { color:var(--gold); }
 </style>
 </head>
 <body>
@@ -46,7 +54,21 @@
     <li>Húzd ki lassan a fiókot a gombjánál fogva: a kártya dallama abban a tempóban szól, ahogy húzod.</li>
   </ol>
   <button class="btn" id="go">Indítás</button>
-  <button class="link" id="sim">Kipróbálom skatulya nélkül (szimuláció)</button>
+  <button class="btn" id="play2" style="background:#3b2030">Skatulya a képernyőn</button>
+  <button class="link" id="sim">Kamerás felismerés bemutatója (szimuláció)</button>
+</div>
+
+<div id="scr">
+  <div id="scrTop">
+    <select id="scrCard"></select>
+    <button id="scrClear">Törlés</button>
+    <span class="sp"></span>
+    <select id="scrTimbre"><option value="box">Zenélődoboz</option><option value="celesta">Cseleszta</option><option value="flute">Furulya</option><option value="choir">Kórus</option></select>
+    <button id="scrBack">✕</button>
+  </div>
+  <div id="scrHelp">Húzd balra a fiókot: szól a dallam. Tolj vissza jobbra, és újra. Saját dallamhoz koppints a kártyára (hangjegy be/ki).</div>
+  <canvas id="scrCv"></canvas>
+  <div id="scrMel"></div>
 </div>
 
 <div id="app">
@@ -489,6 +511,124 @@ async function begin(useSim) {
 $('go').onclick = () => begin(false);
 $('sim').onclick = () => begin(true);
 if (location.hash.startsWith('#sim')) { window.addEventListener('load', () => setTimeout(() => begin(true), 50)); }
+
+/* ================== Skatulya a képernyőn (kamera nélkül) ================== */
+const PRESETS = [
+  ['Csendes éj 1/2', [['G4',1.5],['A4',.5],['G4',1],['E4',3],['G4',1.5],['A4',.5],['G4',1],['E4',3]]],
+  ['Csendes éj 2/2', [['D5',2],['D5',1],['H4',3],['C5',2],['C5',1],['G4',3]]],
+  ['Csengő 1/2', [['E4',1],['E4',1],['E4',2],['E4',1],['E4',1],['E4',2]]],
+  ['Csengő 2/2', [['E4',1],['G4',1],['C4',1.5],['D4',.5],['E4',4]]],
+  ['Örömóda 1/2', [['E4',1],['E4',1],['F4',1],['G4',1],['G4',1],['F4',1],['E4',1],['D4',1]]],
+  ['Örömóda 2/2', [['C4',1],['C4',1],['D4',1],['E4',1],['E4',1.5],['D4',.5],['D4',2]]],
+];
+const KIDX = {C4:0,D4:1,E4:2,F4:3,G4:4,A4:5,H4:6,C5:7,D5:8,E5:9,F5:10,G5:11,A5:12};
+function presetNotes(list) { const out = []; let x = 8; for (const [n, d] of list) { out.push({ k: KIDX[n], x }); x += 4 + 1.6 * (d - 0.5); } return out; }
+const scr = { notes: [], pull: 0, maxPull: 50.4, drag: null, cv: null, g: null, mel: [] };
+function scrLoadCard() {
+  const v = $('scrCard').value;
+  if (v === 'own') { try { scr.notes = JSON.parse(localStorage.getItem('kottas-sajat') || '[]'); } catch (e) { scr.notes = []; } }
+  else scr.notes = presetNotes(PRESETS[Number(v)][1]);
+  scr.pull = v === 'own' ? scr.maxPull : 0; scr.mel = []; $('scrMel').textContent = ''; scrDraw();
+}
+function scrSaveOwn() { if ($('scrCard').value === 'own') try { localStorage.setItem('kottas-sajat', JSON.stringify(scr.notes)); } catch (e) {} }
+function scrGeom() {
+  const cv = scr.cv, W = cv.width, H = cv.height;
+  const mmW = 48 + 1.6 + 2.5 + 22;                // látható szélesség: kártya + homloklap + hüvely egy része
+  const px = Math.min(W / mmW, H / 42);
+  const edgeX = W - 22 * px;                       // a hüvely széle a képernyőn
+  const cy = H / 2;                                // a kártya közepe
+  return { W, H, px, edgeX, cy };
+}
+function scrDraw() {
+  const cv = scr.cv, g = scr.g; if (!cv) return;
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = Math.round(cv.clientWidth * dpr), H = Math.round(cv.clientHeight * dpr);
+  if (cv.width !== W || cv.height !== H) { cv.width = W; cv.height = H; }
+  const { px, edgeX, cy } = scrGeom();
+  g.setTransform(1, 0, 0, 1, 0, 0); g.clearRect(0, 0, W, H);
+  // mm → képernyő: x a hüvely szélétől (negatív = kint), y a kártya alsó szélétől felfelé
+  g.setTransform(px, 0, 0, -px, edgeX, cy + 15 * px);
+  const cardX0 = 1.6 - scr.pull;                   // a kártya bal vége
+  // fiók
+  g.fillStyle = '#ece8df'; g.fillRect(cardX0 - 1.6 - 1.6, -4.5, 1.6, 36);      // homloklap
+  g.fillStyle = '#d9d3c7'; g.beginPath(); g.arc(cardX0 - 3.2 - 1.2, 13.5, 3, 0, 7); g.fill();  // gomb
+  g.fillStyle = '#f3f0e8'; g.fillRect(cardX0 - 1.6, -3, 51.2, 33 + 1.5);
+  // kártya
+  g.fillStyle = '#fffdf8'; g.fillRect(cardX0, 0, 48, 30);
+  g.fillStyle = '#0086d6';
+  for (const l of LINES) g.fillRect(cardX0 + 1, l - 0.3, 46, 0.6);
+  for (const l of [4.5, 25.5]) for (let x = 1; x < 46; x += 4) g.fillRect(cardX0 + x, l - 0.3, 1.8, 0.6);
+  g.save(); g.translate(cardX0 + 3.2, 15); g.scale(1, -1); g.font = '9px system-ui'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillText('♪', 0, 0); g.restore();
+  g.fillStyle = '#111';
+  for (const n of scr.notes) { g.save(); g.translate(cardX0 + n.x, C4_POS + n.k * STEP); g.rotate(0.35); g.beginPath(); g.ellipse(0, 0, 1.65, 1.3, 0, 0, 7); g.fill(); g.restore(); }
+  // árnyék és hüvely
+  const gr = g.createLinearGradient(0, 0, -3, 0); gr.addColorStop(0, 'rgba(0,0,0,0.3)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(-3, -3, 3, 36);
+  g.fillStyle = '#f6f4ee'; g.fillRect(0, -3, 60, 36);
+  g.fillStyle = '#ec008c'; g.fillRect(2.5, 0, 1.5, 30); g.beginPath(); g.arc(7.5, 3, 1.3, 0, 7); g.fill();
+  g.save(); g.translate(16, 15); g.scale(1, -1); g.rotate(-Math.PI / 2); g.fillStyle = '#ec008c'; g.font = 'bold 4px system-ui'; g.textAlign = 'center'; g.fillText('Zsófinak', 0, 0); g.restore();
+}
+function scrToMM(ev) {
+  const r = scr.cv.getBoundingClientRect(), dpr = scr.cv.width / r.width;
+  const { px, edgeX, cy } = scrGeom();
+  const sx = (ev.clientX - r.left) * dpr, sy = (ev.clientY - r.top) * dpr;
+  return { x: (sx - edgeX) / px, y: (cy + 15 * px - sy) / px };
+}
+function scrSetPull(p) {
+  p = Math.max(0, Math.min(scr.maxPull, p));
+  const old = scr.pull; scr.pull = p;
+  if (p > old) {
+    for (const n of scr.notes) {
+      const cross = 1.6 + n.x;                     // ekkora húzásnál ér ki a hangfej közepe
+      if (old < cross && p >= cross) { play(n.k); scrMel(n.k); }
+    }
+  }
+  scrDraw();
+}
+function scrMel(k) {
+  scr.mel.push(noteInfo(k).name.replace(/\d/, '')); while (scr.mel.length > 10) scr.mel.shift();
+  $('scrMel').innerHTML = scr.mel.map((n, i) => i === scr.mel.length - 1 ? `<span>${n}</span>` : n).join(' ');
+}
+function scrInit() {
+  scr.cv = $('scrCv'); scr.g = scr.cv.getContext('2d');
+  const sel = $('scrCard');
+  sel.innerHTML = PRESETS.map((p, i) => `<option value="${i}">${p[0]}</option>`).join('') + '<option value="own">Saját kártya</option>';
+  sel.onchange = scrLoadCard;
+  $('scrTimbre').value = S.timbre; $('scrTimbre').onchange = () => { S.timbre = $('scrTimbre').value; save(); };
+  $('scrClear').onclick = () => { $('scrCard').value = 'own'; scr.notes = []; scrSaveOwn(); scr.pull = 0; scrDraw(); };
+  $('scrBack').onclick = () => { $('scr').style.display = 'none'; $('start').style.display = 'flex'; };
+  scr.cv.addEventListener('pointerdown', ev => {
+    scr.cv.setPointerCapture(ev.pointerId);
+    scr.drag = { id: ev.pointerId, sx: ev.clientX, sy: ev.clientY, startPull: scr.pull, moved: false, mm: scrToMM(ev) };
+  });
+  scr.cv.addEventListener('pointermove', ev => {
+    const d = scr.drag; if (!d || d.id !== ev.pointerId) return;
+    const dx = ev.clientX - d.sx;
+    if (Math.abs(dx) > 6 || Math.abs(ev.clientY - d.sy) > 6) d.moved = true;
+    if (d.moved) { const { px } = scrGeom(), dpr = scr.cv.width / scr.cv.getBoundingClientRect().width; scrSetPull(d.startPull - dx * dpr / px); }
+  });
+  const up = ev => {
+    const d = scr.drag; if (!d || d.id !== ev.pointerId) return; scr.drag = null;
+    if (d.moved) return;
+    // koppintás: hangjegy be/ki a kártya látható részén
+    const cardX = d.mm.x - (1.6 - scr.pull);
+    if (d.mm.x > -0.2 || cardX < 6.5 || cardX > 46.5 || d.mm.y < 1.5 || d.mm.y > 28.5) return;
+    const k = Math.max(0, Math.min(12, Math.round((d.mm.y - C4_POS) / STEP)));
+    const hit = scr.notes.findIndex(n => Math.abs(n.x - cardX) < 2 && Math.abs(n.k - k) <= 1);
+    if ($('scrCard').value !== 'own') { $('scrCard').value = 'own'; }
+    if (hit >= 0) scr.notes.splice(hit, 1);
+    else if (!scr.notes.some(n => Math.abs(n.x - cardX) < 3.2 && n.k === k)) { scr.notes.push({ k, x: Math.round(cardX * 2) / 2 }); play(k); scrMel(k); }
+    scr.notes.sort((a, b) => a.x - b.x); scrSaveOwn(); scrDraw();
+  };
+  scr.cv.addEventListener('pointerup', up); scr.cv.addEventListener('pointercancel', up);
+  window.addEventListener('resize', scrDraw);
+}
+$('play2').onclick = async () => {
+  initAudio(); if (AC.state === 'suspended') await AC.resume();
+  $('start').style.display = 'none'; $('scr').style.display = 'flex';
+  if (!scr.cv) scrInit();
+  scrLoadCard();
+};
 </script>
 </body>
 </html>
