@@ -301,14 +301,14 @@ function drawSim(now) {
   // húzás: 0–1 s zárva, utána változó sebességgel 50 mm-ig, majd visszatol
   let pull;
   if (tc < 1) pull = 0; else if (tc < 6) { const x = (tc - 1) / 5; pull = 50 * (x + 0.08 * Math.sin(x * 9)); }
-  else if (tc < 8) pull = 50 * (1 - (tc - 6) / 2); else pull = 0;
-  pull = Math.max(0, pull);
+  else if (tc < 7) pull = 50 * (1 + 0.08 * Math.sin(9)); else if (tc < 8.5) pull = 50 * (1 - (tc - 7) / 1.5); else pull = 0;
+  pull = Math.max(0, pull); window.__pull = pull;
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.fillStyle = '#6b5442'; g.fillRect(0, 0, W, H);
   for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(0,0,0,${0.03 + 0.03 * Math.sin(i)})`; g.fillRect(0, i * 18, W, 6); }
   const hp = new URLSearchParams(location.hash.slice(1)); const sc = Number(hp.get('sc') || 7.0), ang = Number(hp.get('ang') || -0.18) + 0.05 * Math.sin(t * 0.7);
   const HY = LY.SW, Y0 = LY.Y0;      // hüvely szélessége, a kártya alsó széle a hüvelyben
-  { const ca = sc * Math.cos(ang), sa = sc * Math.sin(ang), mid = HY / 2; g.setTransform(ca, sa, -sa, ca, W * 0.5 + 6 * Math.sin(t) + sa * mid, H * 0.5 - ca * mid); }
+  { const ca = sc * Math.cos(ang), sa = sc * Math.sin(ang), mid = HY / 2; g.setTransform(ca, sa, -sa, ca, W * 0.5 + 6 * Math.sin(t) + sa * mid + (Math.random() - 0.5) * 3, H * 0.5 - ca * mid + (Math.random() - 0.5) * 3); }
   g.translate(0, HY); g.scale(1, -1);       // innentől y = hüvely-y (felfelé)
   const dx = -pull;
   g.fillStyle = '#e9e6df'; g.fillRect(dx - 1.6, 0, 1.6, HY);                  // homloklap
@@ -329,7 +329,7 @@ function drawSim(now) {
 /* ================== Kép-feldolgozás ================== */
 let pose = null, lostFrames = 99, frameNo = 0;
 let calib = { a: 1, b: 0 };                 // u_valódi = a*u + b
-const state = { recent: [], lastTrig: new Float64Array(NK), prevMask: null, motion: 0 };
+const state = { cool: new Uint8Array(NU), far: new Uint8Array(NU).fill(9), fresh: new Int32Array(NU).fill(-99), prevNear: null, lastTrig: new Float64Array(NK), prevMask: null, motion: 0 };
 const played = []; window.__played = played;
 let lastDebug = null;
 
@@ -533,19 +533,37 @@ function processFrame(now) {
       if (len >= LY.RUN[0] && len <= LY.RUN[1]) {
         const uc = ((st + iu) / 2) * CARD_W / NU, ut = calib.a * uc + calib.b;
         const kk = kFromU(ut);
-        if (kk >= 0) inner.push({ k: kk, u: ut, uc });
+        if (kk >= 0) inner.push({ k: kk, u: ut, uc, st, en: iu });
       }
       st = -1;
     }
   }
-  state.recent = state.recent.filter(r => frameNo - r.f <= 2);
+  // Minden oszlopban: hányadik sorban kezdődik a sötét folt a széltől számítva (NV = nincs folt).
+  const near = new Uint8Array(NU).fill(NV);
+  for (let iu = 0; iu < NU; iu++) for (let iv = 0; iv < NV; iv++) if (mask[iv * NU + iu]) { near[iu] = iv; break; }
+  // Egy fej csak akkor szólal meg, ha épp most bukkant ki a szél alól: az oszlopban az előző képkockán
+  // még nem volt folt a szél közelében (≥ 1 mm), most pedig a szélnél van. Visszatolásnál a fej
+  // fokozatosan közelít a szélhez, álló képnél pedig végig ott van – ezekben nincs megszólalás.
+  // Megszólalás után az oszlopok lezárnak, és csak a folt eltűnése után nyílnak újra.
+  const prevNear = state.prevNear || new Uint8Array(NU).fill(NV);
+  for (let iu = 0; iu < NU; iu++) {
+    if (prevNear[iu] >= 5 && near[iu] <= 1) state.fresh[iu] = frameNo;
+    if (near[iu] > 4) { if (state.far[iu] < 255) state.far[iu]++; } else state.far[iu] = 0;
+    if (state.far[iu] >= 2) state.cool[iu] = 0;
+  }
+  state.prevNear = near;
+  // Ha a szél mellett nagy, összefüggő sötét terület van (a fiók vége, árnyék, a kéz), az nem hangjegy.
+  let darkCols = 0; for (let iu = 0; iu < NU; iu++) if (cov[iu] >= 0.5) darkCols++;
+  if (darkCols > NU * 0.35) { state.cool.fill(1); inner.length = 0; }
   for (const r of inner) {
-    const cont = state.recent.some(q => q.f < frameNo && Math.abs(q.uc - r.uc) < 0.7);
-    if (!cont && state.motion > -0.25 && now - state.lastTrig[r.k] > 110) {
+    let closed = 0, fresh = 0;
+    for (let iu = r.st; iu < r.en; iu++) { closed += state.cool[iu]; if (frameNo - state.fresh[iu] <= 6) fresh++; }
+    const n = r.en - r.st;
+    if (closed * 2 < n && fresh * 2 >= n && state.motion > -0.25 && now - state.lastTrig[r.k] > 110) {
       state.lastTrig[r.k] = now; play(r.k); played.push(r.k); onNote(r.k);
+      for (let iu = Math.max(0, r.st - 2); iu < Math.min(NU, r.en + 2); iu++) state.cool[iu] = 1;
     }
   }
-  for (const r of inner) state.recent.push({ f: frameNo, uc: r.uc });
   return { corners, P, inner, s };
 }
 
