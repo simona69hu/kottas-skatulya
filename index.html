@@ -1,0 +1,494 @@
+<!doctype html>
+<html lang="hu">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#7a0f3d">
+<title>Kottás skatulya</title>
+<style>
+  :root { --bg:#14090f; --fg:#fff6ea; --acc:#ec008c; --cyan:#3fb6ff; --gold:#f2c14e; }
+  * { box-sizing:border-box; }
+  html,body { margin:0; height:100%; background:var(--bg); color:var(--fg); font-family:system-ui,-apple-system,"Segoe UI",Roboto,sans-serif; overflow:hidden; }
+  #start { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; justify-content:center; padding:24px; text-align:center;
+           background:radial-gradient(ellipse at 50% 30%, #5a0c33 0%, #14090f 70%); }
+  #start h1 { font-size:2.1rem; margin:.2em 0; letter-spacing:.02em; }
+  #start .sub { color:var(--gold); font-size:1.05rem; margin-bottom:1.4em; }
+  #start ol { text-align:left; max-width:26rem; line-height:1.5; font-size:.98rem; padding-left:1.3em; }
+  .btn { background:var(--acc); color:#fff; border:0; border-radius:999px; padding:.9em 2em; font-size:1.15rem; font-weight:600; margin-top:1.2em; cursor:pointer; }
+  .link { background:none; border:0; color:#cfa; text-decoration:underline; font-size:.95rem; margin-top:1em; cursor:pointer; }
+  #app { position:fixed; inset:0; display:none; }
+  #view { position:absolute; inset:0; width:100%; height:100%; }
+  video { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+  #status { position:absolute; left:0; right:0; top:max(10px, env(safe-area-inset-top)); text-align:center; font-size:1.05rem; font-weight:600;
+            text-shadow:0 1px 3px #000, 0 0 8px #000; padding:0 60px; }
+  #toolbar { position:absolute; right:10px; top:max(8px, env(safe-area-inset-top)); display:flex; flex-direction:column; gap:8px; }
+  #toolbar button { width:44px; height:44px; border-radius:50%; border:0; background:#0009; color:#fff; font-size:1.3rem; }
+  #panel { position:absolute; left:0; right:0; bottom:0; max-height:70%; overflow:auto; background:#1d0f17f2; padding:16px 18px calc(16px + env(safe-area-inset-bottom));
+           border-radius:18px 18px 0 0; display:none; font-size:.95rem; }
+  #panel label { display:flex; justify-content:space-between; align-items:center; gap:12px; margin:10px 0; }
+  #panel select, #panel input[type=range] { flex:0 0 55%; }
+  #panel h3 { margin:4px 0 8px; }
+  #panel .row { display:flex; gap:10px; flex-wrap:wrap; margin-top:10px; }
+  #panel .row button { flex:1; padding:.6em; border-radius:10px; border:0; background:#3b2030; color:#fff; font-size:.95rem; }
+  #melody { position:absolute; left:0; right:0; bottom:max(14px, env(safe-area-inset-bottom)); text-align:center; font-size:1.5rem; font-weight:700;
+            letter-spacing:.08em; text-shadow:0 1px 4px #000; white-space:nowrap; overflow:hidden; padding:0 10px; }
+  #melody span.new { color:var(--gold); }
+</style>
+</head>
+<body>
+<div id="start">
+  <h1>♪ Kottás skatulya ♪</h1>
+  <div class="sub">Zsófinak, szeretettel – EFVK, 2026 karácsony</div>
+  <ol>
+    <li>Írj a kártyára <b>teli, fekete pöttyöket</b> (alkoholos filc), szár nélkül. A ritmust a pöttyök távolsága adja; két pötty között hagyj egy kis rést.</li>
+    <li>Tedd a kártyát a fiókba úgy, hogy a ♪ jel a magenta csík felé nézzen.</li>
+    <li>Tartsd a telefont kb. <b>10–15 cm-re</b> a skatulya fölé, hogy a magenta csík és a pötty jól látsszon.</li>
+    <li>Húzd ki lassan a fiókot a gombjánál fogva: a kártya dallama abban a tempóban szól, ahogy húzod.</li>
+  </ol>
+  <button class="btn" id="go">Indítás</button>
+  <button class="link" id="sim">Kipróbálom skatulya nélkül (szimuláció)</button>
+</div>
+
+<div id="app">
+  <video id="vid" playsinline muted autoplay></video>
+  <canvas id="view"></canvas>
+  <div id="status">Keresem a skatulyát…</div>
+  <div id="toolbar">
+    <button id="bGear" title="Beállítások">⚙</button>
+    <button id="bTorch" title="Lámpa" style="display:none">🔦</button>
+  </div>
+  <div id="melody"></div>
+  <div id="panel">
+    <h3>Beállítások</h3>
+    <label>Hangszín
+      <select id="sTimbre"><option value="box">Zenélődoboz</option><option value="celesta">Cseleszta</option><option value="flute">Furulya</option><option value="choir">Kórus („ú”)</option></select></label>
+    <label>Előjegyzés
+      <select id="sKey">
+        <option value="0">nincs (C-dúr / a-moll)</option>
+        <option value="1">1♯ (G-dúr / e-moll)</option><option value="2">2♯ (D-dúr / h-moll)</option><option value="3">3♯ (A-dúr / fisz-moll)</option>
+        <option value="-1">1♭ (F-dúr / d-moll)</option><option value="-2">2♭ (B-dúr / g-moll)</option><option value="-3">3♭ (Esz-dúr / c-moll)</option>
+      </select></label>
+    <label>Transzponálás <span id="vTr">0</span><input id="sTr" type="range" min="-12" max="12" step="1" value="0"></label>
+    <label>Hangerő<input id="sVol" type="range" min="0" max="1" step="0.05" value="0.8"></label>
+    <label>Tinta-érzékenység<input id="sDark" type="range" min="0.25" max="0.75" step="0.01" value="0.5"></label>
+    <label>Magenta-érzékenység<input id="sMag" type="range" min="15" max="90" step="1" value="40"></label>
+    <label>Hibakereső nézet<input id="sDebug" type="checkbox"></label>
+    <div class="row"><button id="bScale">Skála próba</button><button id="bClose">Bezár</button></div>
+  </div>
+</div>
+
+<script>
+'use strict';
+/* ====== A skatulya méretei (mm) – egyeznek a 3D nyomtatott tervvel ====== */
+const CARD_W = 30;          // kártya szélessége = magenta csík hossza
+const EDGE = 3.25;          // csík középvonala → hüvely széle
+const BAND0 = EDGE + 0.45;  // a mintavételi sáv kezdete (a széltől kifelé)
+const BAND_W = 3.2;         // a mintavételi sáv szélessége
+const TRIG_ROWS = 2;        // a szélhez legközelebbi sorok: ezeken „szólal meg” a hang
+const C4_POS = 4.5, STEP = 1.75;           // C4 a kártya alsó szélétől; egy diatonikus lépés
+const LINES = [8, 11.5, 15, 18.5, 22];      // E4 G4 H4 D5 F5
+const DOT_VEC = [-12.0, 4.25];              // tájolópont a csík közepéhez képest (u, befelé)
+const NU = 150, NV = 16;                    // mintavételi rács (0,2 × 0,2 mm)
+const LOWW = 480;                           // a póz-kereséshez használt kicsinyített szélesség
+
+const $ = id => document.getElementById(id);
+const S = { timbre:'box', key:0, tr:0, vol:0.8, dark:0.5, mag:40, debug:false };
+try { Object.assign(S, JSON.parse(localStorage.getItem('kottas-skatulya') || '{}')); } catch(e) {}
+function save() { try { localStorage.setItem('kottas-skatulya', JSON.stringify(S)); } catch(e) {} }
+
+/* ================== Hang ================== */
+let AC = null, master = null;
+function initAudio() {
+  if (AC) return;
+  AC = new (window.AudioContext || window.webkitAudioContext)();
+  master = AC.createGain(); master.gain.value = S.vol;
+  const comp = AC.createDynamicsCompressor(); comp.threshold.value = -12; comp.ratio.value = 4;
+  // enyhe zengés: rövid visszhang-hálózat
+  const dl = AC.createDelay(); dl.delayTime.value = 0.11; const fb = AC.createGain(); fb.gain.value = 0.28;
+  const lp = AC.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 2800;
+  master.connect(comp); master.connect(dl); dl.connect(lp); lp.connect(fb); fb.connect(dl); lp.connect(comp);
+  comp.connect(AC.destination);
+}
+const SHARP_ORDER = [3, 0, 4, 1, 5, 2, 6];   // F C G D A E H (indexek: C=0 D=1 E=2 F=3 G=4 A=5 H=6)
+const FLAT_ORDER = [6, 2, 5, 1, 4, 0, 3];    // H(B) E A D G C F
+const DIA_SEMI = [0, 2, 4, 5, 7, 9, 11];
+const NAMES = ['C', 'D', 'E', 'F', 'G', 'A', 'H'];
+function noteInfo(k) {           // k: 0 = C4 ... 12 = A5
+  const deg = ((k % 7) + 7) % 7, oct = 4 + Math.floor(k / 7);
+  let acc = 0;
+  if (S.key > 0 && SHARP_ORDER.slice(0, S.key).includes(deg)) acc = 1;
+  if (S.key < 0 && FLAT_ORDER.slice(0, -S.key).includes(deg)) acc = -1;
+  const midi = 12 * (oct + 1) + DIA_SEMI[deg] + acc + S.tr;
+  let name = NAMES[deg];
+  if (acc === 1) name = name === 'H' ? 'Hisz' : name + 'isz';
+  if (acc === -1) name = name === 'H' ? 'B' : name === 'E' ? 'Esz' : name === 'A' ? 'Asz' : name + 'esz';
+  return { midi, name: name + oct, f: 440 * Math.pow(2, (midi - 69) / 12) };
+}
+function play(k) {
+  if (!AC) return;
+  const { f } = noteInfo(k), t = AC.currentTime + 0.005;
+  const out = AC.createGain(); out.gain.value = 1; out.connect(master);
+  const tone = (ratio, amp, dur, type = 'sine', att = 0.004) => {
+    const o = AC.createOscillator(), g = AC.createGain();
+    o.type = type; o.frequency.value = f * ratio;
+    g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(amp, t + att);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + att + dur);
+    o.connect(g); g.connect(out); o.start(t); o.stop(t + att + dur + 0.05);
+  };
+  if (S.timbre === 'box') {        // zenélődoboz: fémnyelv, enyhén inharmonikus felhangok
+    tone(1, 0.30, 1.8); tone(2.0, 0.10, 0.9); tone(3.01, 0.06, 0.45); tone(4.16, 0.05, 0.25); tone(5.43, 0.025, 0.12);
+  } else if (S.timbre === 'celesta') {
+    tone(1, 0.30, 1.2); tone(4.0, 0.05, 0.3); tone(1.0, 0.08, 0.8, 'triangle');
+  } else if (S.timbre === 'flute') {
+    tone(1, 0.26, 0.55, 'sine', 0.04); tone(2, 0.05, 0.4, 'sine', 0.05); tone(3, 0.02, 0.3, 'triangle', 0.05);
+  } else {                          // „ú” kórus: fűrészfog + formánsszűrő, lassú indulás
+    const voices = [-6, 0, 7];
+    for (const det of voices) {
+      const o = AC.createOscillator(), g = AC.createGain(), bp = AC.createBiquadFilter(), bp2 = AC.createBiquadFilter();
+      o.type = 'sawtooth'; o.frequency.value = f; o.detune.value = det;
+      bp.type = 'bandpass'; bp.frequency.value = 320; bp.Q.value = 4;
+      bp2.type = 'bandpass'; bp2.frequency.value = 780; bp2.Q.value = 6;
+      g.gain.setValueAtTime(0.0001, t); g.gain.exponentialRampToValueAtTime(0.22, t + 0.08); g.gain.exponentialRampToValueAtTime(0.0001, t + 1.0);
+      o.connect(bp); o.connect(bp2); bp.connect(g); bp2.connect(g); g.connect(out); o.start(t); o.stop(t + 1.1);
+    }
+  }
+}
+
+/* ================== Kamera / forrás ================== */
+let src = null, srcW = 0, srcH = 0, simMode = false, stream = null;
+const view = $('view'), vctx = view.getContext('2d');
+const low = document.createElement('canvas'), lctx = low.getContext('2d', { willReadFrequently: true });
+const crop = document.createElement('canvas'), cctx = crop.getContext('2d', { willReadFrequently: true });
+
+async function startCamera() {
+  const vid = $('vid');
+  stream = await navigator.mediaDevices.getUserMedia({ audio: false,
+    video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 } } });
+  vid.srcObject = stream; await vid.play();
+  src = vid;
+  const track = stream.getVideoTracks()[0];
+  try {
+    const caps = track.getCapabilities ? track.getCapabilities() : {};
+    if (caps.torch) { $('bTorch').style.display = ''; let on = false;
+      $('bTorch').onclick = () => { on = !on; track.applyConstraints({ advanced: [{ torch: on }] }); }; }
+    if (caps.focusMode && caps.focusMode.includes('continuous')) track.applyConstraints({ advanced: [{ focusMode: 'continuous' }] });
+  } catch (e) {}
+}
+
+/* ================== Szimuláció (próba skatulya nélkül) ================== */
+const SIM_CARDS = [   // [hangindex k, hely mm-ben a kártya bal végétől]
+  [[4,8],[5,12.5],[4,15.5],[2,18.5],[4,26],[5,30.5],[4,33.5],[2,36.5]],          // Csendes éj
+  [[2,7],[2,12],[2,17],[2,25],[2,30],[2,35],[2,43]],               // Csengő-dal (E E E, E E E, E)
+];
+let simCard = 0, simT0 = 0;
+const sim = document.createElement('canvas'); sim.width = 1280; sim.height = 720;
+function drawSim(now) {
+  const g = sim.getContext('2d'), W = sim.width, H = sim.height;
+  if (!simT0) simT0 = now;
+  const t = (now - simT0) / 1000;
+  const cycle = 9, tc = t % cycle; if (tc < 0.05 && t > 1) {}
+  simCard = Math.floor(t / cycle) % SIM_CARDS.length;
+  // húzás: 0–1 s zárva, utána változó sebességgel 50 mm-ig, majd visszatol
+  let pull;
+  if (tc < 1) pull = 0; else if (tc < 6) { const x = (tc - 1) / 5; pull = 50 * (x + 0.08 * Math.sin(x * 9)); }
+  else if (tc < 8) pull = 50 * (1 - (tc - 6) / 2); else pull = 0;
+  pull = Math.max(0, pull);
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  g.fillStyle = '#6b5442'; g.fillRect(0, 0, W, H);
+  for (let i = 0; i < 40; i++) { g.fillStyle = `rgba(0,0,0,${0.03 + 0.03 * Math.sin(i)})`; g.fillRect(0, i * 18, W, 6); }
+  const hp = new URLSearchParams(location.hash.slice(1)); const sc = Number(hp.get('sc') || 7.0), ang = Number(hp.get('ang') || -0.18) + 0.05 * Math.sin(t * 0.7);
+  { const ca = sc * Math.cos(ang), sa = sc * Math.sin(ang); g.setTransform(ca, sa, -sa, ca, W * 0.5 + 6 * Math.sin(t) + sa * 15, H * 0.5 - ca * 15); }
+  // y-tengely lefelé mutat a vásznon → a „lent” (mély hang) legyen nagyobb y: kártya u = 33 - y
+  const Y = u => 33 - u;     // hüvely-y → vászon-y
+  // fiók (kihúzott rész) + kártya
+  const dx = -pull;
+  g.fillStyle = '#e9e6df'; g.fillRect(dx - 1.6, Y(34.5), 1.6, 36);           // homloklap
+  g.fillStyle = '#f2efe8'; g.fillRect(dx, Y(33 + 1.5), 51.2, 33 + 0.0);       // fiók
+  const cx = dx + 1.6;
+  g.fillStyle = '#fbfaf6'; g.fillRect(cx, Y(33), 48, 30);
+  g.fillStyle = '#0a86d6';
+  for (const l of [8, 11.5, 15, 18.5, 22]) g.fillRect(cx + 1, Y(3 + l) - 0.3, 46, 0.6);
+  for (const l of [4.5, 25.5]) for (let x = 1; x < 46; x += 4) g.fillRect(cx + x, Y(3 + l) - 0.3, 1.8, 0.6);
+  g.fillStyle = '#111';
+  for (const [k, x] of SIM_CARDS[simCard]) { g.beginPath(); g.ellipse(cx + x, Y(3 + C4_POS + k * STEP), 1.6, 1.35, -0.3, 0, 7); g.fill(); }
+  // árnyék a hüvely széle mellett
+  const gr = g.createLinearGradient(0, 0, -3, 0); gr.addColorStop(0, 'rgba(0,0,0,0.35)'); gr.addColorStop(1, 'rgba(0,0,0,0)');
+  g.fillStyle = gr; g.fillRect(-3, Y(36), 3, 36);
+  // hüvely
+  g.fillStyle = '#f4f2ec'; g.fillRect(0, Y(36), 51.2, 36);
+  g.fillStyle = '#e0158f'; g.fillRect(2.5, Y(33), 1.5, 30);
+  g.beginPath(); g.arc(7.5, Y(6), 1.3, 0, 7); g.fill();
+  // zaj
+  g.setTransform(1, 0, 0, 1, 0, 0);
+  const id = g.getImageData(0, 0, W, H), d = id.data;
+  for (let i = 0; i < d.length; i += 4) { const n = (Math.random() - 0.5) * 22; d[i] += n; d[i + 1] += n; d[i + 2] += n; }
+  g.putImageData(id, 0, 0);
+}
+
+/* ================== Kép-feldolgozás ================== */
+let pose = null, lostFrames = 99, frameNo = 0;
+let calib = { a: 1, b: 0 };                 // u_valódi = a*u + b
+const state = { recent: [], lastTrig: new Float64Array(13), prevMask: null, motion: 0 };
+const played = []; window.__played = played;
+let lastDebug = null;
+
+function findPose(img, w, h) {
+  const d = img.data, N = w * h, mask = new Uint8Array(N), thr = S.mag;
+  for (let i = 0, p = 0; i < N; i++, p += 4) {
+    const r = d[p], gg = d[p + 1], b = d[p + 2];
+    if (r - gg > thr && b - gg > thr * 0.35 && r > 70 && r >= b * 0.85) mask[i] = 1;
+  }
+  // összefüggő tartományok (verem alapú elárasztás)
+  const lab = new Int32Array(N), comps = [], stack = new Int32Array(N);
+  let cur = 0;
+  for (let i = 0; i < N; i++) {
+    if (!mask[i] || lab[i]) continue;
+    cur++; let sp = 0; stack[sp++] = i; lab[i] = cur;
+    let n = 0, sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0;
+    while (sp) {
+      const j = stack[--sp], x = j % w, y = (j - x) / w;
+      n++; sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y;
+      if (x > 0 && mask[j - 1] && !lab[j - 1]) { lab[j - 1] = cur; stack[sp++] = j - 1; }
+      if (x < w - 1 && mask[j + 1] && !lab[j + 1]) { lab[j + 1] = cur; stack[sp++] = j + 1; }
+      if (y > 0 && mask[j - w] && !lab[j - w]) { lab[j - w] = cur; stack[sp++] = j - w; }
+      if (y < h - 1 && mask[j + w] && !lab[j + w]) { lab[j + w] = cur; stack[sp++] = j + w; }
+    }
+    if (n < 6) continue;
+    const mx = sx / n, my = sy / n, cxx = sxx / n - mx * mx, cyy = syy / n - my * my, cxy = sxy / n - mx * my;
+    const tr = cxx + cyy, det = cxx * cyy - cxy * cxy, disc = Math.sqrt(Math.max(0, tr * tr / 4 - det));
+    const l1 = tr / 2 + disc, l2 = Math.max(0.05, tr / 2 - disc);
+    let ax = cxy, ay = l1 - cxx; if (Math.abs(ax) + Math.abs(ay) < 1e-9) { ax = 1; ay = 0; }
+    const al = Math.hypot(ax, ay); ax /= al; ay /= al;
+    comps.push({ n, mx, my, l1, l2, ax, ay, ratio: l1 / l2 });
+  }
+  let best = null;
+  for (const s of comps) {
+    if (s.ratio < 12 || s.n < 25) continue;
+    const L = Math.sqrt(12 * s.l1);
+    for (const dt of comps) {
+      if (dt === s || dt.ratio > 3.5) continue;
+      if (dt.n < s.n * 0.04 || dt.n > s.n * 0.7) continue;
+      const vx = dt.mx - s.mx, vy = dt.my - s.my;
+      const pu = (vx * s.ax + vy * s.ay) / L * CARD_W, pn = (-vx * s.ay + vy * s.ax) / L * CARD_W;
+      const err = Math.abs(Math.abs(pu) - Math.abs(DOT_VEC[0])) + Math.abs(Math.abs(pn) - DOT_VEC[1]);
+      if (err > 6) continue;
+      const score = err - s.n * 0.002;
+      if (!best || score < best.score) best = { score, s, dt, L, pu, pn };
+    }
+  }
+  if (!best) return { pose: null, mask, comps };
+  const { s, dt, L } = best;
+  // u-irány: a tájolópont a mély (u kicsi) vég felé van
+  let ux = s.ax, uy = s.ay; if (best.pu > 0) { ux = -ux; uy = -uy; }
+  // n-irány: kifelé (a ponttal ellentétes oldal)
+  let nx = -uy, ny = ux;
+  const pn2 = (dt.mx - s.mx) * nx + (dt.my - s.my) * ny;
+  if (pn2 > 0) { nx = -nx; ny = -ny; }
+  return { pose: { cx: s.mx, cy: s.my, ux, uy, nx, ny, L }, mask, comps };
+}
+
+function smoothPose(p) {
+  if (!pose || lostFrames > 8) { pose = p; return; }
+  const k = 0.45;
+  for (const key of ['cx', 'cy', 'ux', 'uy', 'nx', 'ny', 'L']) pose[key] += (p[key] - pose[key]) * k;
+  const ul = Math.hypot(pose.ux, pose.uy), nl = Math.hypot(pose.nx, pose.ny);
+  pose.ux /= ul; pose.uy /= ul; pose.nx /= nl; pose.ny /= nl;
+}
+
+function processFrame(now) {
+  frameNo++;
+  const lh = Math.round(LOWW * srcH / srcW);
+  if (low.width !== LOWW || low.height !== lh) { low.width = LOWW; low.height = lh; }
+  lctx.drawImage(src, 0, 0, LOWW, lh);
+  const res = findPose(lctx.getImageData(0, 0, LOWW, lh), LOWW, lh);
+  lastDebug = res;
+  if (res.pose) { smoothPose(res.pose); lostFrames = 0; } else lostFrames++;
+  if (!pose || lostFrames > 8) { setStatus('Keresem a skatulyát… (magenta csík + pötty legyen a képen)'); return null; }
+  // póz a forráskép koordinátáiban
+  const k = srcW / LOWW, s = pose.L * k / CARD_W;   // px / mm
+  const P = (u, v) => [pose.cx * k + pose.ux * (u - 15) * s + pose.nx * v * s, pose.cy * k + pose.uy * (u - 15) * s + pose.ny * v * s];
+  const v0 = BAND0, v1 = BAND0 + BAND_W;
+  const corners = [P(-1, v0), P(31, v0), P(31, v1), P(-1, v1)];
+  let bx0 = Infinity, by0 = Infinity, bx1 = -Infinity, by1 = -Infinity;
+  for (const [x, y] of corners) { bx0 = Math.min(bx0, x); by0 = Math.min(by0, y); bx1 = Math.max(bx1, x); by1 = Math.max(by1, y); }
+  bx0 = Math.max(0, Math.floor(bx0) - 2); by0 = Math.max(0, Math.floor(by0) - 2);
+  bx1 = Math.min(srcW, Math.ceil(bx1) + 2); by1 = Math.min(srcH, Math.ceil(by1) + 2);
+  const bw = bx1 - bx0, bh = by1 - by0;
+  if (bw < 10 || bh < 4 || corners.some(([x, y]) => x < 0 || y < 0 || x > srcW || y > srcH)) { setStatus('Kicsit told el a telefont: a skatulya széle lógjon be jobban a képbe'); return { corners }; }
+  if (s < 2.2) setStatus('Vidd közelebb a telefont (kb. 10–12 cm)'); else setStatus('Megvan! Húzd ki a fiókot ♪');
+  if (crop.width !== bw || crop.height !== bh) { crop.width = bw; crop.height = bh; }
+  cctx.drawImage(src, bx0, by0, bw, bh, 0, 0, bw, bh);
+  const cd = cctx.getImageData(0, 0, bw, bh).data;
+  const vals = new Float32Array(NU * NV), cy = new Float32Array(NU * NV);
+  let refs = [];
+  for (let iv = 0; iv < NV; iv++) {
+    const v = v0 + (iv + 0.5) * (v1 - v0) / NV;
+    for (let iu = 0; iu < NU; iu++) {
+      const u = (iu + 0.5) * CARD_W / NU;
+      const [x, y] = P(u, v);
+      const xi = Math.min(bw - 1, Math.max(0, Math.round(x - bx0))), yi = Math.min(bh - 1, Math.max(0, Math.round(y - by0)));
+      const p = (yi * bw + xi) * 4, r = cd[p], g = cd[p + 1], b = cd[p + 2];
+      const mx = Math.max(r, g, b);
+      vals[iv * NU + iu] = mx;
+      cy[iv * NU + iu] = (b - r > 35 && g - r > 5) ? 1 : 0;
+      refs.push(mx);
+    }
+  }
+  refs.sort((a, b) => a - b);
+  const white = refs[Math.floor(refs.length * 0.85)] || 255;
+  const thr = white * S.dark;
+  // ---- kalibráció a cián vonalakból ----
+  const prof = new Float32Array(NU);
+  for (let iu = 0; iu < NU; iu++) { let c = 0; for (let iv = 0; iv < NV; iv++) c += cy[iv * NU + iu]; prof[iu] = c / NV; }
+  const peaks = [];
+  for (let iu = 1; iu < NU - 1; iu++) if (prof[iu] >= 0.5 && prof[iu] >= prof[iu - 1] && prof[iu] > prof[iu + 1]) peaks.push((iu + 0.5) * CARD_W / NU);
+  const pairs = [];
+  for (const L of LINES) {
+    const pred = (L - calib.b) / calib.a;
+    let bestP = null, bd = 1.3;
+    for (const p of peaks) { const dd = Math.abs(p - pred); if (dd < bd) { bd = dd; bestP = p; } }
+    if (bestP !== null) pairs.push([bestP, L]);
+  }
+  if (pairs.length >= 3) {
+    let sx = 0, sy = 0, sxx = 0, sxy = 0; const n = pairs.length;
+    for (const [x, y] of pairs) { sx += x; sy += y; sxx += x * x; sxy += x * y; }
+    let a = (n * sxy - sx * sy) / (n * sxx - sx * sx); if (!isFinite(a)) a = 1;
+    a = Math.min(1.2, Math.max(0.83, a)); const b = (sy - a * sx) / n;
+    calib.a += (a - calib.a) * 0.3; calib.b += (b - calib.b) * 0.3;
+  }
+  // ---- mozgásirány: a sötét minta eltolódása a sáv mentén (+ = kifelé, húzás) ----
+  const mask = new Uint8Array(NU * NV);
+  for (let i = 0; i < NU * NV; i++) mask[i] = vals[i] < thr ? 1 : 0;
+  if (state.prevMask) {
+    let bestD = 0, bestE = Infinity, base = 0;
+    for (let i = 0; i < NU * NV; i++) base += mask[i] | state.prevMask[i];
+    if (base > 20) {
+      for (let d = -3; d <= 3; d++) {
+        let e = 0, n = 0;
+        for (let iv = Math.max(0, d); iv < Math.min(NV, NV + d); iv++) {
+          const a1 = iv * NU, a0 = (iv - d) * NU;
+          for (let iu = 0; iu < NU; iu++) { e += mask[a1 + iu] ^ state.prevMask[a0 + iu]; n++; }
+        }
+        e /= n; if (e < bestE - 1e-6) { bestE = e; bestD = d; }
+      }
+      state.motion += (bestD - state.motion) * 0.35;
+    } else state.motion *= 0.8;
+  }
+  state.prevMask = mask;
+  // ---- hangfejek a szél melletti sorokban ----
+  const cov = new Float32Array(NU);
+  for (let iu = 0; iu < NU; iu++) { let c = 0; for (let iv = 0; iv < TRIG_ROWS; iv++) c += mask[iv * NU + iu]; cov[iu] = c / TRIG_ROWS; }
+  const inner = []; let st = -1;
+  for (let iu = 0; iu <= NU; iu++) {
+    const on = iu < NU && cov[iu] >= 0.5;
+    if (on && st < 0) st = iu;
+    if (!on && st >= 0) {
+      const len = (iu - st) * CARD_W / NU;
+      if (len >= 0.8 && len <= 5.5) {
+        const uc = ((st + iu) / 2) * CARD_W / NU, ut = calib.a * uc + calib.b;
+        const kk = Math.round((ut - C4_POS) / STEP);
+        if (kk >= 0 && kk <= 12) inner.push({ k: kk, u: ut });
+      }
+      st = -1;
+    }
+  }
+  state.recent = state.recent.filter(r => frameNo - r.f <= 2);
+  for (const r of inner) {
+    const cont = state.recent.some(q => q.f < frameNo && Math.abs(q.u - r.u) < 1.1);
+    if (!cont && state.motion > -0.25 && now - state.lastTrig[r.k] > 110) {
+      state.lastTrig[r.k] = now; play(r.k); played.push(r.k); onNote(r.k);
+    }
+  }
+  for (const r of inner) state.recent.push({ f: frameNo, u: r.u });
+  return { corners, P, inner, s };
+}
+
+/* ================== Megjelenítés ================== */
+let statusText = '';
+function setStatus(t) { if (t !== statusText) { statusText = t; $('status').textContent = t; } }
+const melodyLine = [];
+function onNote(k) {
+  melodyLine.push(noteInfo(k).name.replace(/\d/, ''));
+  while (melodyLine.length > 10) melodyLine.shift();
+  $('melody').innerHTML = melodyLine.map((n, i) => i === melodyLine.length - 1 ? `<span class="new">${n}</span>` : n).join(' ');
+  flashes.push({ k, t: performance.now() });
+}
+const flashes = [];
+
+function render(info) {
+  const dpr = Math.min(2, window.devicePixelRatio || 1);
+  const W = Math.round(view.clientWidth * dpr), H = Math.round(view.clientHeight * dpr);
+  if (view.width !== W || view.height !== H) { view.width = W; view.height = H; }
+  const sc = Math.max(W / srcW, H / srcH), ox = (W - srcW * sc) / 2, oy = (H - srcH * sc) / 2;
+  vctx.setTransform(1, 0, 0, 1, 0, 0);
+  vctx.drawImage(src, ox, oy, srcW * sc, srcH * sc);
+  vctx.setTransform(sc, 0, 0, sc, ox, oy);
+  if (S.debug && lastDebug && lastDebug.mask) {
+    const k = srcW / LOWW;
+    vctx.fillStyle = 'rgba(0,255,0,0.5)';
+    const m = lastDebug.mask, w = low.width;
+    for (let i = 0; i < m.length; i++) if (m[i]) vctx.fillRect((i % w) * k, Math.floor(i / w) * k, k, k);
+  }
+  if (info && info.corners) {
+    const c = info.corners;
+    vctx.lineWidth = 3 / sc; vctx.strokeStyle = 'rgba(242,193,78,0.9)';
+    vctx.beginPath(); vctx.moveTo(...c[0]); for (const p of c.slice(1)) vctx.lineTo(...p); vctx.closePath(); vctx.stroke();
+    if (info.P) {
+      const now = performance.now();
+      for (let i = flashes.length - 1; i >= 0; i--) {
+        const f = flashes[i], age = (now - f.t) / 700; if (age > 1) { flashes.splice(i, 1); continue; }
+        const u = (C4_POS + f.k * STEP - calib.b) / calib.a;
+        const [x, y] = info.P(u, BAND0 + 6 + age * 10);
+        vctx.globalAlpha = 1 - age; vctx.fillStyle = '#f2c14e';
+        vctx.font = `bold ${Math.round(28 / sc)}px system-ui`; vctx.textAlign = 'center';
+        vctx.fillText(noteInfo(f.k).name.replace(/\d/, ''), x, y); vctx.globalAlpha = 1;
+      }
+      if (S.debug) {
+        vctx.fillStyle = '#3fb6ff';
+        for (const L of LINES) { const [x, y] = info.P((L - calib.b) / calib.a, BAND0 - 0.5); vctx.fillRect(x - 3 / sc, y - 3 / sc, 6 / sc, 6 / sc); }
+      }
+    }
+  }
+}
+
+function loop(now) {
+  if (simMode) { drawSim(now); }
+  if (src && (simMode || src.readyState >= 2)) {
+    srcW = simMode ? sim.width : src.videoWidth; srcH = simMode ? sim.height : src.videoHeight;
+    if (srcW && srcH) { const info = processFrame(now); render(info); }
+  }
+  requestAnimationFrame(loop);
+}
+
+/* ================== Kezelőfelület ================== */
+function bindSettings() {
+  const map = { sTimbre: 'timbre', sKey: 'key', sTr: 'tr', sVol: 'vol', sDark: 'dark', sMag: 'mag' };
+  for (const [id, key] of Object.entries(map)) {
+    const el = $(id); el.value = S[key];
+    el.oninput = () => { S[key] = el.tagName === 'SELECT' && key === 'timbre' ? el.value : Number(el.value); if (key === 'vol' && master) master.gain.value = S.vol;
+      $('vTr').textContent = S.tr > 0 ? '+' + S.tr : S.tr; save(); };
+  }
+  $('vTr').textContent = S.tr > 0 ? '+' + S.tr : S.tr;
+  $('sDebug').checked = S.debug; $('sDebug').onchange = () => { S.debug = $('sDebug').checked; save(); };
+  $('bGear').onclick = () => { $('panel').style.display = $('panel').style.display === 'block' ? 'none' : 'block'; };
+  $('bClose').onclick = () => { $('panel').style.display = 'none'; };
+  $('bScale').onclick = () => { initAudio(); [0, 1, 2, 3, 4, 5, 6, 7].forEach((k, i) => setTimeout(() => { play(k); onNote(k); }, i * 260)); };
+}
+async function begin(useSim) {
+  initAudio(); if (AC.state === 'suspended') await AC.resume();
+  $('start').style.display = 'none'; $('app').style.display = 'block';
+  bindSettings();
+  try { if (navigator.wakeLock) await navigator.wakeLock.request('screen'); } catch (e) {}
+  if (useSim) { simMode = true; src = sim; }
+  else {
+    try { await startCamera(); }
+    catch (e) { setStatus('Nem indult el a kamera: ' + (e.message || e) + ' – engedélyezd a kamerát, vagy próbáld a szimulációt.'); }
+  }
+  requestAnimationFrame(loop);
+}
+$('go').onclick = () => begin(false);
+$('sim').onclick = () => begin(true);
+if (location.hash.startsWith('#sim')) { window.addEventListener('load', () => setTimeout(() => begin(true), 50)); }
+</script>
+</body>
+</html>
