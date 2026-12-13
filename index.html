@@ -275,7 +275,7 @@ function drawCard(g, x0, notes, dim) {
   if (HASHP.get('lines') === 'black') g.fillStyle = '#151515';      // próba: UV-nyomtatott fekete vonalak
   for (const l of LINES) g.fillRect(x0 + lx, l - lw / 2, L - lx - 1, lw);
   if (LY.slots) {
-    g.save(); g.translate(x0, 0); g.fillStyle = HASHP.get('kulcs') || '#7b4fd0'; g.fill(KULCS); g.restore();   // violinkulcs (ibolya: nem hangjegy, nem vonal)
+    g.save(); g.translate(x0, 0); g.fillStyle = HASHP.get('kulcs') || '#7b4fd0'; g.fill(KULCS, 'evenodd'); g.restore();   // violinkulcs (ibolya: nem hangjegy, nem vonal)
     g.fillStyle = HASHP.get('lines') === 'black' ? '#8c8c8c' : '#7cc0ea';
     g.fillRect(x0 + 1, STAFF_BASE[0] - 0.15, L - 2, 0.3);   // alsó pótvonal (C4): folytonos, vékonyabb, halványabb
     g.fillStyle = '#dedad2'; g.fillRect(x0 + 0.6, 0, L - 1.2, 4.5);                       // fésű
