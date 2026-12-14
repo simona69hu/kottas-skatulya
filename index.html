@@ -60,6 +60,7 @@
   <button class="btn" id="go">Indítás</button>
   <button class="btn" id="play2" style="background:#3b2030">Skatulya a képernyőn</button>
   <button class="link" id="sim">Kamerás felismerés bemutatója (szimuláció)</button>
+  <div style="opacity:.45;font-size:11px;margin-top:10px">verzió: 12-14 hajnal (színes fejfelismerés)</div>
 </div>
 
 <div id="scr">
@@ -120,7 +121,7 @@ const TRIG_ROWS = 2;        // a szélhez legközelebbi sorok: ezeken „szólal
 /* ====== Doboztípusok ====== */
 const LAYOUTS = {
   gyufa: { name: 'Gyufás skatulya (Korona-méret, 1 sor)', CARD_W: 30, STAFF_BASE: [7.0], STEP: 1.6, VOICE: ['S'], VOICE_BASE_D: [28],
-           RUN: [1.6, 6.5], CARD_L: 49, Y0: 2.5, SW: 35, clef: true, slots: { x0: 11.2, step: 3.85, n: 10 } },
+           RUN: [2.6, 6.5], CARD_L: 49, Y0: 2.5, SW: 35, clef: true, slots: { x0: 11.2, step: 3.85, n: 10 } },
   kartya: { name: 'Kártyás skatulya (Korona-méret, rajzolt hangjegyek)', CARD_W: 30, STAFF_BASE: [7.0], STEP: 1.6, VOICE: ['S'], VOICE_BASE_D: [28],
            RUN: [1.6, 6.5], CARD_L: 49, Y0: 2.5, SW: 35, clef: true, head: [1.5, 1.25], x0: 12.5, sp: [3.6, 1.2] },
   satb:  { name: 'SATB skatulya (4 sor, 51 × 65 mm)', CARD_W: 59, STAFF_BASE: [2.5, 16.5, 30.5, 44.5], STEP: 1.0, VOICE: ['B', 'T', 'A', 'S'],
@@ -402,7 +403,7 @@ let calib = { a: 1, b: 0 };                 // u_valódi = a*u + b
 const CALIB_KEY = 'kottas-skatulya-calib-' + LAYOUT_ID;
 try { const c = JSON.parse(localStorage.getItem(CALIB_KEY) || 'null'); if (c && !simMode && Math.abs(c.a - 1) < 0.3 && Math.abs(c.b) < 6) calib = { a: c.a, b: c.b, n: 0 }; } catch (e) {}
 function saveCalib() { if (simMode) return; try { localStorage.setItem(CALIB_KEY, JSON.stringify({ a: calib.a, b: calib.b })); } catch (e) {} }
-const state = { cool: new Uint8Array(NU), far: new Uint8Array(NU).fill(9), fresh: new Int32Array(NU).fill(-99), prevNear: null, lastTrig: new Float64Array(NK), prevMask: null, motion: 0 };
+const state = { cool: new Uint8Array(NU), far: new Uint8Array(NU).fill(9), fresh: new Float64Array(NU).fill(-1e9), prevNear: null, lastTrig: new Float64Array(NK), prevMask: null, motion: 0 };
 const played = []; window.__played = played;
 let lastDebug = null;
 
@@ -494,7 +495,7 @@ function processFrame(now) {
   if (crop.width !== bw || crop.height !== bh) { crop.width = bw; crop.height = bh; }
   cctx.drawImage(src, bx0, by0, bw, bh, 0, 0, bw, bh);
   const cd = cctx.getImageData(0, 0, bw, bh).data;
-  const vals = new Float32Array(NU * NV), cy = new Float32Array(NU * NV), vio = new Uint8Array(NU * NV);
+  const vals = new Float32Array(NU * NV), cy = new Float32Array(NU * NV), vio = new Uint8Array(NU * NV), hd = new Uint8Array(NU * NV);
   let refs = [];
   for (let iv = 0; iv < NV; iv++) {
     const v = v0 + (iv + 0.5) * (v1 - v0) / NV;
@@ -506,6 +507,7 @@ function processFrame(now) {
       const mx = Math.max(g, b);     // a piros gyufafej is „sötét” (csak a zöld és a kék csatornát nézzük)
       vals[iv * NU + iu] = mx;
       if (b - r > 45 && g - r < 30) vio[iv * NU + iu] = 1;   // lila (violinkulcs): nem vonal
+      if (r - g > 15 && r - b > 10 && Math.abs(b - g) < 30) hd[iv * NU + iu] = 1;   // barnás-vöröses gyufafej (a magenta nem)
       cy[iv * NU + iu] = (b - r > 45 && g - r > 45) ? 1 : 0;   // valódi cián (a lila violinkulcs NEM)
       refs.push(mx);
     }
@@ -514,9 +516,10 @@ function processFrame(now) {
   const white = refs[Math.floor(refs.length * 0.85)] || 255;
   const thr = white * S.dark;
   // soronkénti fehérszint: a skatulya széle melletti árnyékban is a helyi papírhoz mérünk
-  const rowThr = new Float32Array(NV);
+  const rowThr = new Float32Array(NV), rowPap = new Float32Array(NV);
   for (let iv = 0; iv < NV; iv++) {
     const row = Array.from(vals.subarray(iv * NU, (iv + 1) * NU)).sort((a, b) => a - b);
+    rowPap[iv] = Math.max(row[Math.floor(NU * 0.85)], white * 0.55);
     rowThr[iv] = Math.max(row[Math.floor(NU * 0.85)], white * 0.55) * S.dark;
   }
   // ---- kalibráció a cián vonalakból ----
@@ -622,7 +625,9 @@ function processFrame(now) {
   }
   // ---- mozgásirány: a sötét minta eltolódása a sáv mentén (+ = kifelé, húzás) ----
   const mask = new Uint8Array(NU * NV);
-  for (let i = 0; i < NU * NV; i++) mask[i] = vals[i] < rowThr[(i / NU) | 0] ? 1 : 0;
+  // hangjegy = sötét, VAGY barnás-vöröses és legalább negyedével sötétebb a papírnál (a mályvás gyufafej
+  // fényes oldala a puszta sötétség-küszöbön épp átcsúszna, és akkor csak a fej egy része látszana)
+  for (let i = 0; i < NU * NV; i++) { const iv = (i / NU) | 0; mask[i] = (vals[i] < rowThr[iv] || (hd[i] && vals[i] < rowPap[iv] * 0.75)) ? 1 : 0; }
   if (state.prevMask) {
     let bestD = 0, bestE = Infinity, base = 0;
     for (let i = 0; i < NU * NV; i++) base += mask[i] | state.prevMask[i];
@@ -666,8 +671,8 @@ function processFrame(now) {
   // Megszólalás után az oszlopok lezárnak, és csak a folt eltűnése után nyílnak újra.
   const prevNear = state.prevNear || new Uint8Array(NU).fill(NV);
   for (let iu = 0; iu < NU; iu++) {
-    if (prevNear[iu] >= 3 && near[iu] <= 1) state.fresh[iu] = frameNo;
-    if (near[iu] > 3) { if (state.far[iu] < 255) state.far[iu]++; } else state.far[iu] = 0;
+    if (prevNear[iu] >= 2 && near[iu] <= 1) state.fresh[iu] = now;
+    if (near[iu] >= 2) { if (state.far[iu] < 255) state.far[iu]++; } else state.far[iu] = 0;
     if (state.far[iu] >= 1) state.cool[iu] = 0;
   }
   state.prevNear = near;
@@ -676,7 +681,7 @@ function processFrame(now) {
   if (darkCols > NU * 0.35) { state.cool.fill(1); inner.length = 0; }
   for (const r of inner) {
     let closed = 0, fresh = 0;
-    for (let iu = r.st; iu < r.en; iu++) { closed += state.cool[iu]; if (frameNo - state.fresh[iu] <= 6) fresh++; }
+    for (let iu = r.st; iu < r.en; iu++) { closed += state.cool[iu]; if (now - state.fresh[iu] <= 700) fresh++; }
     const n = r.en - r.st;
     if (closed * 2 < n && fresh * 2 >= n && state.motion > -0.25 && !(now - (state.lastBack || -1e9) < 500 && (state.lastFwd || -1e9) < (state.lastBack || -1e9)) && now - state.lastTrig[r.k] > 110) {
       state.lastTrig[r.k] = now; play(r.k); played.push(r.k); onNote(r.k);
@@ -684,16 +689,21 @@ function processFrame(now) {
     }
   }
   // Becsukás: a fej a szél alá csúszik és eltűnik → visszafelé is megszólal.
-  if (darkCols <= NU * 0.35 && state.motion < -0.25) {
-    for (const r of state.prevInner || []) {
-      let gone = 0; for (let iu = r.st; iu < r.en; iu++) if (near[iu] >= 2) gone++;
-      const n = r.en - r.st;
-      if (gone * 2 >= n && !inner.some(q => Math.abs(q.uc - r.uc) < 1.0) && now - state.lastTrig[r.k] > 110) {
-        state.lastTrig[r.k] = now; play(r.k); played.push(r.k); onNote(r.k);
-      }
+  // A fejre kb. 0,4 s-ig emlékszünk: becsúszáskor előbb a mért darabja fogy el, és csak később tűnik el egészen.
+  const pend = state.pend || (state.pend = []);
+  for (const q of inner) {
+    const e = pend.find(p => p.k === q.k && Math.abs(p.uc - q.uc) < 1.0);
+    if (e) { e.st = q.st; e.en = q.en; e.uc = q.uc; e.t = now; } else pend.push({ k: q.k, st: q.st, en: q.en, uc: q.uc, t: now });
+  }
+  for (let i = pend.length - 1; i >= 0; i--) {
+    const r = pend[i];
+    if (now - r.t > 400) { pend.splice(i, 1); continue; }
+    if (r.t === now || darkCols > NU * 0.35 || state.motion >= -0.25) continue;
+    let gone = 0; for (let iu = r.st; iu < r.en; iu++) if (near[iu] >= 2) gone++;
+    if (gone * 2 >= r.en - r.st && now - state.lastTrig[r.k] > 110) {
+      state.lastTrig[r.k] = now; play(r.k); played.push(r.k); onNote(r.k); pend.splice(i, 1);
     }
   }
-  state.prevInner = inner.slice();
   return { corners, P, inner, s };
 }
 
